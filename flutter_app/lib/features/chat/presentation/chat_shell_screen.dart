@@ -22,6 +22,7 @@ import '../../../core/services/chat_store_service.dart';
 import '../../../core/services/push_notification_service.dart';
 import '../../auth/presentation/auth_state.dart';
 import '../../helpdesk/presentation/helpdesk_screen.dart';
+import '../../password_reset/data/password_reset_demo.dart';
 import '../../password_reset/presentation/password_reset_bot_screen.dart';
 import '../../shuttle/presentation/shuttle_screen.dart';
 import '../../admin/presentation/admin_groups_screen.dart';
@@ -86,6 +87,9 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     MainTab.chats,
     MainTab.groups,
     MainTab.helpdesk,
+    // Kept in the seed list so a deep link to /password-reset resolves to a
+    // real page index before the async permission refresh completes.
+    if (PasswordResetDemo.isEnabled) MainTab.passwordReset,
   ];
 
   @override
@@ -872,6 +876,9 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       if (_canAccessShuttle) MainTab.shuttle,
       MainTab.helpdesk,
       if (_canAccessTicketManager) MainTab.ticketManager,
+      // Windows password reset runs against a local simulation on the web
+      // build, so the tab is exposed there for demonstration purposes.
+      if (PasswordResetDemo.isEnabled) MainTab.passwordReset,
       MainTab.accessibility,
       if (_canAccessAdminGroups) MainTab.adminGroups,
     ];

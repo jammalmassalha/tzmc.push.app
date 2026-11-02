@@ -1,7 +1,11 @@
 /// Password Reset Bot Screen
 ///
 /// A Hebrew-language chat-bot UI that guides the user through a
-/// Windows password reset flow, mobile (iOS / Android) only.
+/// Windows password reset flow.
+///
+/// On mobile every step is executed against the real backend. On the web build
+/// the same steps are served by [PasswordResetDemo], a local simulation, so the
+/// flow can be presented end-to-end without touching Active Directory.
 library;
 
 import 'dart:async';
@@ -9,6 +13,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/password_reset_demo.dart';
 import '../../../core/api/chat_api_service.dart';
 import '../../../core/models/chat_models.dart';
 import '../../../core/services/chat_store_service.dart';
@@ -104,6 +109,7 @@ class _PasswordResetBotScreenState
   void _reset() {
     _pollTimer?.cancel();
     _pollTimer = null;
+    if (_isDemo) PasswordResetDemo.reset();
     setState(() {
       _step = _BotStep.idle;
       _messages.clear();
@@ -116,9 +122,22 @@ class _PasswordResetBotScreenState
     });
   }
 
-  String? get _currentUser => ref.read(currentUserProvider);
+  /// Whether this build simulates the backend instead of calling it.
+  bool get _isDemo => PasswordResetDemo.isEnabled;
+
+  String? get _currentUser {
+    final user = ref.read(currentUserProvider);
+    // The demo has to work even without a live session, so it falls back to a
+    // placeholder account rather than dead-ending on "please sign in again".
+    if (_isDemo) return user ?? PasswordResetDemo.fallbackUser;
+    return user;
+  }
 
   bool get _canResetByUsernameFromCurrentUserInfo {
+    // Both entry points are always offered in the demo; the real build keeps
+    // the IT-department gate below.
+    if (_isDemo) return true;
+
     final user = (_currentUser ?? '').trim().toLowerCase();
     if (user.isEmpty) return false;
 
@@ -168,7 +187,7 @@ class _PasswordResetBotScreenState
       _activeResetByUsernameRequest = null;
       _verifiedSmsCode = null;
     });
-    _addMessage('Reset password by username', isBot: false);
+    _addMessage('איפוס סיסמה לפי שם משתמש', isBot: false);
     _addMessage('אנא הזן את שם המשתמש שעבורו תרצה לאפס סיסמה:', isBot: true);
   }
 
@@ -202,8 +221,11 @@ class _PasswordResetBotScreenState
     setState(() => _isLoading = true);
 
     try {
-      final api = ref.read(chatApiServiceProvider);
-      final requestId = await api.startResetPasswordByUsername(user, forUserName);
+      final requestId = _isDemo
+          ? await PasswordResetDemo.startResetPasswordByUsername(forUserName)
+          : await ref
+              .read(chatApiServiceProvider)
+              .startResetPasswordByUsername(user, forUserName);
       if (!mounted) return;
       setState(() {
         _activeResetByUsernameRequest = _ResetByUsernameRequest(
@@ -214,7 +236,10 @@ class _PasswordResetBotScreenState
         _isLoading = false;
       });
       _addMessage(
-        'הבקשה נשמרה. לאחר שה-SMS יישלח למשתמש, הזן כאן את קוד ה-SMS שקיבל:',
+        _isDemo
+            ? 'הבקשה נשמרה (מספר $requestId). '
+                'נשלח SMS עם קוד אימות למשתמש — הזן כאן את הקוד שקיבל:'
+            : 'הבקשה נשמרה. לאחר שה-SMS יישלח למשתמש, הזן כאן את קוד ה-SMS שקיבל:',
         isBot: true,
       );
     } on ApiException catch (e) {
@@ -248,12 +273,16 @@ class _PasswordResetBotScreenState
     setState(() => _isLoading = true);
 
     try {
-      final api = ref.read(chatApiServiceProvider);
-      final result = await api.verifyResetPasswordByUsernameSms(
-        user,
-        request.requestId,
-        smsCode,
-      );
+      final result = _isDemo
+          ? await PasswordResetDemo.verifyResetPasswordByUsernameSms(
+              request.requestId,
+              smsCode,
+            )
+          : await ref.read(chatApiServiceProvider).verifyResetPasswordByUsernameSms(
+                user,
+                request.requestId,
+                smsCode,
+              );
       if (!mounted) return;
 
       if (result.verified) {
@@ -305,8 +334,9 @@ class _PasswordResetBotScreenState
     setState(() => _isLoading = true);
 
     try {
-      final api = ref.read(chatApiServiceProvider);
-      final result = await api.verifyBirthYear(user, year);
+      final result = _isDemo
+          ? await PasswordResetDemo.verifyBirthYear(year)
+          : await ref.read(chatApiServiceProvider).verifyBirthYear(user, year);
       if (!mounted) return;
 
       if (result.verified) {
@@ -394,11 +424,14 @@ class _PasswordResetBotScreenState
       });
       _addMessage('הבקשה בטיפול, אנא המתן...', isBot: true);
 
-      final api = ref.read(chatApiServiceProvider);
       // Success is defined by the submit request completing without an API
       // error; some server responses intentionally omit a requestId, and the
       // follow-up status polling is keyed by the authenticated user.
-      await api.submitPasswordReset(user, password);
+      if (_isDemo) {
+        await PasswordResetDemo.submitPasswordReset(user);
+      } else {
+        await ref.read(chatApiServiceProvider).submitPasswordReset(user, password);
+      }
       if (!mounted) return;
       setState(() => _isLoading = false);
       _startPolling(user);
@@ -459,13 +492,18 @@ class _PasswordResetBotScreenState
       });
       _addMessage('הבקשה בטיפול, אנא המתן...', isBot: true);
 
-      final api = ref.read(chatApiServiceProvider);
-      await api.submitResetPasswordByUsernamePassword(
-        user,
-        request.requestId,
-        verifiedSmsCode,
-        password,
-      );
+      if (_isDemo) {
+        await PasswordResetDemo.submitResetPasswordByUsernamePassword(
+          request.requestId,
+        );
+      } else {
+        await ref.read(chatApiServiceProvider).submitResetPasswordByUsernamePassword(
+              user,
+              request.requestId,
+              verifiedSmsCode,
+              password,
+            );
+      }
       if (!mounted) return;
       setState(() => _isLoading = false);
       _startByUsernamePolling(user, request.requestId);
@@ -505,8 +543,9 @@ class _PasswordResetBotScreenState
         return;
       }
       try {
-        final api = ref.read(chatApiServiceProvider);
-        final response = await api.getPasswordResetStatus(user);
+        final response = _isDemo
+            ? await PasswordResetDemo.getPasswordResetStatus(user)
+            : await ref.read(chatApiServiceProvider).getPasswordResetStatus(user);
         if (!mounted) return;
         if (response != null && response.isNotEmpty) {
           _pollTimer?.cancel();
@@ -537,8 +576,11 @@ class _PasswordResetBotScreenState
         return;
       }
       try {
-        final api = ref.read(chatApiServiceProvider);
-        final response = await api.getResetPasswordByUsernameStatus(user, requestId);
+        final response = _isDemo
+            ? await PasswordResetDemo.getResetPasswordByUsernameStatus(requestId)
+            : await ref
+                .read(chatApiServiceProvider)
+                .getResetPasswordByUsernameStatus(user, requestId);
         if (!mounted) return;
         if (response != null && response.isNotEmpty) {
           _pollTimer?.cancel();
@@ -562,6 +604,8 @@ class _PasswordResetBotScreenState
       textDirection: TextDirection.rtl,
       child: Column(
         children: [
+          if (_isDemo) _buildDemoBanner(),
+
           // Chat message list
           Expanded(
             child: _messages.isEmpty
@@ -578,6 +622,43 @@ class _PasswordResetBotScreenState
 
           // Bottom interaction area
           _buildBottomArea(),
+        ],
+      ),
+    );
+  }
+
+  /// Presenter aid: surfaces the scripted values the simulation accepts, so
+  /// the happy path can be driven without memorising them.
+  Widget _buildDemoBanner() {
+    final theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.secondaryContainer,
+        border: Border(
+          bottom: BorderSide(color: theme.colorScheme.outlineVariant),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.science_outlined,
+            size: 18,
+            color: theme.colorScheme.onSecondaryContainer,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'מצב הדגמה — לא מתבצעת פנייה לשרת.\n'
+              'שנת לידה: ${PasswordResetDemo.birthYear}  •  '
+              'קוד SMS: ${PasswordResetDemo.smsCode}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSecondaryContainer,
+                height: 1.5,
+              ),
+            ),
+          ),
         ],
       ),
     );
