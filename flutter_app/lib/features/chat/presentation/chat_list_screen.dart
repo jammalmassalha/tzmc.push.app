@@ -21,9 +21,10 @@ import '../../../shared/widgets/authenticated_image.dart';
 import '../../auth/presentation/auth_state.dart';
 import 'message_screen.dart';
 
-const Color _kSelectedChatTileColor = Color(0xFFE3F2FD); // blue-50 tint matching AppColors.primary
-const Color _kHoverChatTileColor = AppColors.background;   // #F5F5F5
-const Color _kPressedChatTileColor = AppColors.divider;    // #E0E0E0
+// Flat selection states: tonal fills from the Material 3 ramp, no shadows.
+const Color _kSelectedChatTileColor = AppColors.primaryContainer;
+const Color _kHoverChatTileColor = AppColors.surfaceContainer;
+const Color _kPressedChatTileColor = AppColors.surfaceHigh;
 
 /// Chat list widget
 class ChatListScreen extends ConsumerStatefulWidget {
@@ -469,18 +470,21 @@ class _ChatListTile extends StatelessWidget {
   }
 
   Widget _buildUnreadBadge(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      constraints: const BoxConstraints(minWidth: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
       decoration: BoxDecoration(
-        color: AppColors.primary,
-        borderRadius: BorderRadius.circular(12),
+        color: scheme.primary,
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
         item.unread > 99 ? '99+' : item.unread.toString(),
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 12,
-          fontWeight: FontWeight.bold,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: scheme.onPrimary,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
@@ -801,17 +805,22 @@ class _GroupListTile extends StatelessWidget {
                       if (unread > 0) ...[
                         const SizedBox(width: 8),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          constraints: const BoxConstraints(minWidth: 20),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
+                          ),
                           decoration: BoxDecoration(
-                            color: AppColors.primary,
-                            borderRadius: BorderRadius.circular(12),
+                            color: theme.colorScheme.primary,
+                            borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
                             unread > 99 ? '99+' : unread.toString(),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: theme.colorScheme.onPrimary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),

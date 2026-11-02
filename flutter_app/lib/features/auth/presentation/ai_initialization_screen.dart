@@ -191,18 +191,9 @@ class _AiInitializationScreenState extends ConsumerState<AiInitializationScreen>
 
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
-      body: Container(
-        // Subtle ambient radial gradient over the deep surface background.
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment.center,
-            radius: 1.1,
-            colors: [
-              primaryColor.withValues(alpha: 0.08),
-              theme.colorScheme.surface,
-            ],
-          ),
-        ),
+      body: ColoredBox(
+        // Flat: a single surface tone, no ambient gradient wash.
+        color: theme.colorScheme.surface,
         child: SafeArea(
           child: Center(
             child: Padding(
@@ -234,21 +225,8 @@ class _AiInitializationScreenState extends ConsumerState<AiInitializationScreen>
                             height: 110,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              gradient: LinearGradient(
-                                colors: [
-                                  primaryColor.withValues(alpha: 0.85),
-                                  primaryColor.withValues(alpha: 0.35),
-                                ],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: primaryColor.withValues(alpha: 0.35),
-                                  blurRadius: 36,
-                                  spreadRadius: 8,
-                                ),
-                              ],
+                              // Flat orb: one solid tone, no gradient or glow.
+                              color: primaryColor,
                             ),
                             child: Center(
                               child: Icon(

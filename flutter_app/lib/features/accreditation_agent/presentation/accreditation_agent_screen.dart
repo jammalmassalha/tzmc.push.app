@@ -141,18 +141,19 @@ class _AccreditationAgentScreenState
               Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: Colors.white.withAlpha(40),
+                  color: colorScheme.primaryContainer,
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(Icons.auto_awesome, color: Colors.white, size: 18),
+                child: Icon(
+                  Icons.auto_awesome,
+                  color: colorScheme.onPrimaryContainer,
+                  size: 18,
+                ),
               ),
               const SizedBox(width: 10),
               const Text('סוכן אקרדיטציה'),
             ],
           ),
-          backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
-          elevation: 0,
         ),
         body: Column(
           children: [
@@ -186,17 +187,10 @@ class _AccreditationAgentScreenState
   Widget _buildIntroCard() {
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.primary.withAlpha(20),
-            AppColors.primaryLight.withAlpha(10),
-          ],
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.primary.withAlpha(40)),
+      decoration: const BoxDecoration(
+        // Flat tonal banner — a single container colour, no gradient wash.
+        color: AppColors.primaryContainer,
+        borderRadius: AppRadius.mdAll,
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -205,11 +199,15 @@ class _AccreditationAgentScreenState
           children: [
             Container(
               padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withAlpha(20),
+              decoration: const BoxDecoration(
+                color: AppColors.surface,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.auto_awesome, color: AppColors.primary, size: 22),
+              child: const Icon(
+                Icons.auto_awesome,
+                color: AppColors.primary,
+                size: 22,
+              ),
             ),
             const SizedBox(width: 14),
             const Expanded(
@@ -219,9 +217,9 @@ class _AccreditationAgentScreenState
                   Text(
                     'עוזר אקרדיטציה חכם',
                     style: TextStyle(
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w700,
                       fontSize: 14,
-                      color: AppColors.primaryDark,
+                      color: AppColors.onPrimaryContainer,
                     ),
                   ),
                   SizedBox(height: 4),
@@ -252,25 +250,14 @@ class _AccreditationAgentScreenState
             child: Container(
               constraints: const BoxConstraints(maxWidth: 320),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [AppColors.primaryDark, AppColors.primary],
-                  begin: Alignment.topRight,
-                  end: Alignment.bottomLeft,
-                ),
-                borderRadius: const BorderRadius.only(
-                  topRight: Radius.circular(4),
+              decoration: const BoxDecoration(
+                color: AppColors.primary,
+                borderRadius: BorderRadius.only(
+                  topRight: Radius.circular(6),
                   topLeft: Radius.circular(18),
                   bottomLeft: Radius.circular(18),
                   bottomRight: Radius.circular(18),
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primary.withAlpha(60),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -451,23 +438,17 @@ class _AccreditationAgentScreenState
           const SizedBox(width: 10),
           Expanded(
             child: Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: const BorderRadius.only(
+              decoration: const BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.only(
                   topRight: Radius.circular(18),
-                  topLeft: Radius.circular(4),
+                  topLeft: Radius.circular(6),
                   bottomLeft: Radius.circular(18),
                   bottomRight: Radius.circular(18),
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withAlpha(14),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
+                // Flat emphasis: a solid accent rule instead of a shadow.
                 border: Border(
-                  right: BorderSide(color: AppColors.primary.withAlpha(80), width: 3),
+                  right: BorderSide(color: AppColors.primary, width: 3),
                 ),
               ),
               child: Column(
@@ -476,18 +457,11 @@ class _AccreditationAgentScreenState
                   // Header
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          AppColors.primary.withAlpha(18),
-                          AppColors.primaryLight.withAlpha(8),
-                        ],
-                        begin: Alignment.topRight,
-                        end: Alignment.bottomLeft,
-                      ),
-                      borderRadius: const BorderRadius.only(
+                    decoration: const BoxDecoration(
+                      color: AppColors.primaryContainer,
+                      borderRadius: BorderRadius.only(
                         topRight: Radius.circular(18),
-                        topLeft: Radius.circular(4),
+                        topLeft: Radius.circular(6),
                       ),
                     ),
                     child: Row(
@@ -497,9 +471,9 @@ class _AccreditationAgentScreenState
                         const Text(
                           'תשובת הסוכן',
                           style: TextStyle(
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w700,
                             fontSize: 13,
-                            color: AppColors.primaryDark,
+                            color: AppColors.onPrimaryContainer,
                           ),
                         ),
                         const Spacer(),
@@ -751,15 +725,9 @@ class _AccreditationAgentScreenState
 
   Widget _buildInputBar() {
     return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withAlpha(18),
-            blurRadius: 10,
-            offset: const Offset(0, -3),
-          ),
-        ],
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(top: BorderSide(color: AppColors.divider)),
       ),
       child: SafeArea(
         top: false,

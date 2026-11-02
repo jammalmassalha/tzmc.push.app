@@ -211,7 +211,6 @@ class _AdminSecretariesScreenState extends ConsumerState<AdminSecretariesScreen>
         onPressed: _openEditDialog,
         icon: const Icon(Icons.add),
         label: const Text('מזכירות חדשה'),
-        backgroundColor: AppColors.primary,
       ),
       body: _buildBody(),
     );

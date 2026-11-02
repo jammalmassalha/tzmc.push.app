@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/otp_throttle_service.dart';
 import '../../../core/utils/toast_utils.dart';
+import '../../../shared/theme/app_theme.dart';
 import 'auth_state.dart';
 
 /// Login screen widget
@@ -158,49 +159,84 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       });
     }
 
+    final theme = Theme.of(context);
+    final bool isWide =
+        MediaQuery.sizeOf(context).width >= AppBreakpoints.compact;
+
     return Scaffold(
+      backgroundColor: isWide
+          ? theme.colorScheme.surfaceContainerLow
+          : theme.colorScheme.surface,
       body: SafeArea(
         child: Directionality(
           textDirection: TextDirection.rtl,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SizedBox(height: 48),
-
-                // Logo
-                Center(
-                  child: Image.asset(
-                    'assets/images/logo.png',
-                    width: 120,
-                    height: 120,
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpacing.xl),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: AppBreakpoints.contentMaxWidth,
+                ),
+                child: Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.all(
+                    isWide ? AppSpacing.xxl : AppSpacing.sm,
                   ),
-                ),
+                  // On wide viewports the form sits in a flat outlined panel;
+                  // on phones it stays edge-to-edge with no container chrome.
+                  decoration: isWide
+                      ? BoxDecoration(
+                          color: theme.colorScheme.surface,
+                          borderRadius: AppRadius.lgAll,
+                          border: Border.all(
+                            color: theme.colorScheme.outlineVariant,
+                          ),
+                        )
+                      : null,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(height: isWide ? AppSpacing.sm : AppSpacing.xxl),
 
-                const SizedBox(height: 24),
-
-                // Title
-                Text(
-                  'מרכז רפואי צפון',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.primary,
+                      // Logo on a flat tonal plate.
+                      Center(
+                        child: Container(
+                          width: 92,
+                          height: 92,
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primaryContainer,
+                            borderRadius: AppRadius.lgAll,
+                          ),
+                          child: Image.asset(
+                            'assets/images/logo.png',
+                            fit: BoxFit.contain,
+                          ),
+                        ),
                       ),
-                ),
 
-                const SizedBox(height: 8),
+                      const SizedBox(height: AppSpacing.xl),
 
-                Text(
-                  'התחברות',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurface.withAlpha((255 * 0.7).round()),
+                      // Title
+                      Text(
+                        'מרכז רפואי צפון',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.displaySmall,
                       ),
-                ),
 
-                const SizedBox(height: 48),
+                      const SizedBox(height: AppSpacing.sm),
+
+                      Text(
+                        awaitingCode
+                            ? 'הזן את קוד האימות שנשלח אליך'
+                            : 'התחברות באמצעות מספר טלפון',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+
+                      const SizedBox(height: AppSpacing.xxl),
 
                 // Phone number input
                 if (!awaitingCode) ...[
@@ -234,12 +270,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ElevatedButton(
                     onPressed: (isLoading || _resendCountdown > 0) ? null : _handleLogin,
                     child: isLoading
-                        ? const SizedBox(
+                        ? SizedBox(
                             height: 20,
                             width: 20,
                             child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                              strokeWidth: 2.5,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                theme.colorScheme.onPrimary,
+                              ),
                             ),
                           )
                         : Text(
@@ -309,12 +347,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ElevatedButton(
                     onPressed: (isLoading || _isVerifyingCode) ? null : _handleVerifyCode,
                     child: isLoading
-                        ? const SizedBox(
+                        ? SizedBox(
                             height: 20,
                             width: 20,
                             child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                              strokeWidth: 2.5,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                theme.colorScheme.onPrimary,
+                              ),
                             ),
                           )
                         : const Text('אימות'),
@@ -384,8 +424,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ],
                 ],
 
-                const SizedBox(height: 48),
-              ],
+                const SizedBox(height: AppSpacing.xxl),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ),

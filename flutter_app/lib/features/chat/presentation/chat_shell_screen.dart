@@ -274,56 +274,54 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
           if (chatState.isSyncing)
             Positioned.fill(
               child: ColoredBox(
-                color: Colors.black.withAlpha((255 * 0.55).round()),
+                color: Colors.black.withValues(alpha: 0.38),
                 child: Center(
-                  child: Card(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    width: 300,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xl,
+                      vertical: AppSpacing.xl,
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 32,
-                        vertical: 28,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surface,
+                      borderRadius: AppRadius.lgAll,
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outlineVariant,
                       ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const CircularProgressIndicator(),
-                          const SizedBox(height: 16),
-                          const Text(
-                            'מסנכרן הודעות...',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'מסנכרן הודעות...',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: AppSpacing.lg),
+                        ClipRRect(
+                          borderRadius: AppRadius.pillAll,
+                          child: LinearProgressIndicator(
+                            value: chatState.syncProgressPercent / 100,
+                            minHeight: 6,
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '${chatState.syncProgressPercent}%',
-                            style: const TextStyle(fontSize: 14),
-                          ),
-                          const SizedBox(height: 8),
-                          SizedBox(
-                            width: 220,
-                            child: LinearProgressIndicator(
-                              value: chatState.syncProgressPercent / 100,
-                              minHeight: 6,
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                          ),
-                          if (chatState.syncProgressLabel.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              chatState.syncProgressLabel,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Colors.grey,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                chatState.syncProgressLabel,
+                                style: Theme.of(context).textTheme.bodySmall,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              textAlign: TextAlign.center,
+                            ),
+                            Text(
+                              '${chatState.syncProgressPercent}%',
+                              style: Theme.of(context).textTheme.labelMedium,
                             ),
                           ],
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -335,6 +333,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
   }
 
   Scaffold _buildMobileScaffold(MainTab currentTab) {
+    final theme = Theme.of(context);
     return Scaffold(
       appBar: _buildAppBar(currentTab),
       body: PageView(
@@ -347,62 +346,59 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
         },
         children: _visibleTabs.map(_buildTabBody).toList(),
       ),
+      // Flat M3 navigation bar: a hairline instead of a drop shadow marks
+      // the boundary with the content above it.
       bottomNavigationBar: _visibleTabs.length < 2
-        ? null
-        : BottomNavigationBar(
-            currentIndex: () {
-              final idx = _visibleTabs.indexOf(currentTab);
-              return idx < 0 ? 0 : idx;
-            }(),
-            onTap: (index) {
-              if (index < 0 || index >= _visibleTabs.length) return;
-              final nextTab = _visibleTabs[index];
-              _selectTab(nextTab);
-            },
-            items: _visibleTabs.map(_buildNavItem).toList(),
-          ),
+          ? null
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: theme.colorScheme.outlineVariant),
+                ),
+              ),
+              child: NavigationBar(
+                selectedIndex: () {
+                  final idx = _visibleTabs.indexOf(currentTab);
+                  return idx < 0 ? 0 : idx;
+                }(),
+                onDestinationSelected: (index) {
+                  if (index < 0 || index >= _visibleTabs.length) return;
+                  _selectTab(_visibleTabs[index]);
+                },
+                destinations: _visibleTabs.map(_buildNavDestination).toList(),
+              ),
+            ),
     );
   }
 
   Scaffold _buildDesktopScaffold(ChatState chatState, MainTab currentTab) {
+    final theme = Theme.of(context);
     return Scaffold(
       appBar: _buildAppBar(currentTab),
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              AppColors.primaryDark,
-              AppColors.background,
-              AppColors.background,
-            ],
-            stops: [0, 0.18, 1],
-          ),
-        ),
+      // Flat desktop shell: a single tonal backdrop with one outlined
+      // workspace panel — no gradient wash, no floating drop shadow.
+      body: ColoredBox(
+        color: theme.scaffoldBackgroundColor,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1580),
             child: Padding(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(AppSpacing.xl),
               child: Container(
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(22),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withAlpha(28),
-                      blurRadius: 32,
-                      offset: const Offset(0, 14),
-                    ),
-                  ],
+                  color: theme.colorScheme.surface,
+                  borderRadius: AppRadius.lgAll,
+                  border: Border.all(color: theme.colorScheme.outlineVariant),
                 ),
                 child: Row(
                   children: [
                     if (_visibleTabs.length >= 2) ...[
                       _buildDesktopNavigationRail(currentTab),
-                      Container(width: 1, color: AppColors.divider),
+                      Container(
+                        width: 1,
+                        color: theme.colorScheme.outlineVariant,
+                      ),
                     ],
                     Expanded(
                       child: _isChatSplitTab(currentTab)
@@ -554,36 +550,44 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
   }
 
   Widget _buildDesktopNavigationRail(MainTab currentTab) {
+    final theme = Theme.of(context);
     return NavigationRail(
       extended: false,
-      minWidth: 84,
+      minWidth: 88,
       selectedIndex: () {
         final idx = _visibleTabs.indexOf(currentTab);
         return idx < 0 ? 0 : idx;
       }(),
       groupAlignment: -1,
-      backgroundColor: AppColors.background,
-      indicatorColor: AppColors.primaryLight.withAlpha(60),
+      backgroundColor: theme.colorScheme.surfaceContainerLow,
       leading: Padding(
-        padding: const EdgeInsets.only(top: 12),
+        padding: const EdgeInsets.only(top: AppSpacing.md),
         child: Column(
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: AppColors.primary,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: IconButton(
-                tooltip: 'שיחה חדשה',
-                onPressed: (currentTab == MainTab.chats || currentTab == MainTab.groups)
-                    ? _handleNewChat
-                    : null,
-                icon: const Icon(Icons.add_comment_outlined, color: Colors.white),
+            // Tonal compose affordance — flat container, no elevation.
+            SizedBox(
+              width: 48,
+              height: 48,
+              child: Material(
+                color: theme.colorScheme.primaryContainer,
+                shape: const RoundedRectangleBorder(
+                  borderRadius: AppRadius.mdAll,
+                ),
+                child: IconButton(
+                  tooltip: 'שיחה חדשה',
+                  onPressed:
+                      (currentTab == MainTab.chats ||
+                          currentTab == MainTab.groups)
+                      ? _handleNewChat
+                      : null,
+                  icon: Icon(
+                    Icons.add_comment_outlined,
+                    color: theme.colorScheme.onPrimaryContainer,
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: AppSpacing.lg),
           ],
         ),
       ),
@@ -597,7 +601,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
             (tab) => NavigationRailDestination(
               icon: Icon(_navIcon(tab)),
               selectedIcon: Icon(_navActiveIcon(tab)),
-              label: Text(_buildNavItem(tab).label ?? _getTabTitle(tab)),
+              label: Text(_navLabel(tab)),
             ),
           )
           .toList(),
@@ -655,13 +659,14 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
 
   Widget _buildDesktopChatLayout(ChatState chatState, MainTab currentTab) {
     final currentChatId = chatState.currentChatId;
+    final theme = Theme.of(context);
 
     return Row(
       children: [
         SizedBox(
           width: 420,
-          child: Container(
-            color: AppColors.background,
+          child: ColoredBox(
+            color: theme.colorScheme.surfaceContainerLow,
             child: Column(
               children: [
                 _buildDesktopPaneHeader(currentTab),
@@ -670,7 +675,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
             ),
           ),
         ),
-        Container(width: 1, color: AppColors.divider),
+        Container(width: 1, color: theme.colorScheme.outlineVariant),
         Expanded(
           child: currentChatId == null
               ? _buildDesktopConversationPlaceholder()
@@ -685,13 +690,19 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
   }
 
   Widget _buildDesktopPaneHeader(MainTab currentTab) {
+    final theme = Theme.of(context);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-      decoration: const BoxDecoration(
-        color: AppColors.background,
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.xl,
+        AppSpacing.xl,
+        AppSpacing.lg,
+      ),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
         border: Border(
-          bottom: BorderSide(color: AppColors.divider),
+          bottom: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
       ),
       child: Column(
@@ -699,21 +710,14 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
         children: [
           Text(
             _getTabTitle(currentTab),
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
-            ),
+            style: theme.textTheme.headlineMedium,
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpacing.xs),
           Text(
             currentTab == MainTab.groups
                 ? 'בחר קבוצה כדי להמשיך את השיחה'
                 : 'בחר שיחה כדי לפתוח את חלון ההודעות',
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppColors.textSecondary,
-            ),
+            style: theme.textTheme.bodySmall,
           ),
         ],
       ),
@@ -738,62 +742,53 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
   }
 
   Widget _buildDesktopContentCard(Widget child) {
-    return Container(
-      color: AppColors.background,
-      padding: const EdgeInsets.all(20),
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
+    final theme = Theme.of(context);
+    return ColoredBox(
+      color: theme.colorScheme.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surface,
+            borderRadius: AppRadius.mdAll,
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+          ),
+          child: child,
         ),
-        child: child,
       ),
     );
   }
 
   Widget _buildDesktopConversationPlaceholder() {
-    return Container(
-      color: AppColors.background,
+    final theme = Theme.of(context);
+    return ColoredBox(
+      color: theme.colorScheme.surfaceContainerLow,
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // Flat tonal medallion — colour, not shadow, carries the emphasis.
             Container(
-              width: 132,
-              height: 132,
+              width: 128,
+              height: 128,
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(30),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withAlpha(18),
-                    blurRadius: 24,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
+                color: theme.colorScheme.primaryContainer,
+                borderRadius: AppRadius.xlAll,
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.forum_outlined,
-                size: 68,
-                color: AppColors.textSecondary,
+                size: 60,
+                color: theme.colorScheme.onPrimaryContainer,
               ),
             ),
-            const SizedBox(height: 24),
-            const Text(
-              'ברוכים הבאים',
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 10),
-            const Text(
+            const SizedBox(height: AppSpacing.xl),
+            Text('ברוכים הבאים', style: theme.textTheme.displaySmall),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
               'בחר שיחה מהרשימה כדי לפתוח את חלון ההודעות',
-              style: TextStyle(
-                fontSize: 15,
-                color: AppColors.textSecondary,
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
           ],
@@ -829,62 +824,35 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     }
   }
 
-  BottomNavigationBarItem _buildNavItem(MainTab tab) {
+  NavigationDestination _buildNavDestination(MainTab tab) {
+    return NavigationDestination(
+      icon: Icon(_navIcon(tab)),
+      selectedIcon: Icon(_navActiveIcon(tab)),
+      label: _navLabel(tab),
+      tooltip: _navLabel(tab),
+    );
+  }
+
+  String _navLabel(MainTab tab) {
     switch (tab) {
       case MainTab.chats:
-        return const BottomNavigationBarItem(
-          icon: Icon(Icons.chat_bubble_outline),
-          activeIcon: Icon(Icons.chat_bubble),
-          label: 'צ\'אטים',
-        );
+        return 'צ\'אטים';
       case MainTab.groups:
-        return const BottomNavigationBarItem(
-          icon: Icon(Icons.group_outlined),
-          activeIcon: Icon(Icons.group),
-          label: 'קבוצות',
-        );
+        return 'קבוצות';
       case MainTab.shuttle:
-        return const BottomNavigationBarItem(
-          icon: Icon(Icons.directions_bus_outlined),
-          activeIcon: Icon(Icons.directions_bus),
-          label: 'הסעות',
-        );
+        return 'הסעות';
       case MainTab.helpdesk:
-        return const BottomNavigationBarItem(
-          icon: Icon(Icons.support_agent_outlined),
-          activeIcon: Icon(Icons.support_agent),
-          label: 'מוקד איחוד',
-        );
+        return 'מוקד איחוד';
       case MainTab.ticketManager:
-        return const BottomNavigationBarItem(
-          icon: Icon(Icons.manage_accounts_outlined),
-          activeIcon: Icon(Icons.manage_accounts),
-          label: 'מנהל קריאות',
-        );
+        return 'מנהל קריאות';
       case MainTab.passwordReset:
-        return const BottomNavigationBarItem(
-          icon: Icon(Icons.lock_reset_outlined),
-          activeIcon: Icon(Icons.lock_reset),
-          label: 'איפוס סיסמה',
-        );
+        return 'איפוס סיסמה';
       case MainTab.accessibility:
-        return const BottomNavigationBarItem(
-          icon: Icon(Icons.accessibility_new_outlined),
-          activeIcon: Icon(Icons.accessibility_new),
-          label: 'נגישות',
-        );
+        return 'נגישות';
       case MainTab.settings:
-        return const BottomNavigationBarItem(
-          icon: Icon(Icons.settings_outlined),
-          activeIcon: Icon(Icons.settings),
-          label: 'הגדרות',
-        );
+        return 'הגדרות';
       case MainTab.adminGroups:
-        return const BottomNavigationBarItem(
-          icon: Icon(Icons.admin_panel_settings_outlined),
-          activeIcon: Icon(Icons.admin_panel_settings),
-          label: 'ניהול קבוצות',
-        );
+        return 'ניהול קבוצות';
     }
   }
 
