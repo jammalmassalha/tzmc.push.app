@@ -7,6 +7,9 @@
 /// RTL support for Hebrew.
 library;
 
+// CupertinoPageTransitionsBuilder lives in the cupertino library and is not
+// re-exported by material.dart, so it needs its own targeted import.
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
