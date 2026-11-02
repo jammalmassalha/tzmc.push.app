@@ -584,8 +584,6 @@ class _PasswordResetBotScreenState
       textDirection: TextDirection.rtl,
       child: Column(
         children: [
-          if (_isDemo) _buildDemoBanner(),
-
           // Chat message list
           Expanded(
             child: _messages.isEmpty
@@ -602,42 +600,6 @@ class _PasswordResetBotScreenState
 
           // Bottom interaction area
           _buildBottomArea(),
-        ],
-      ),
-    );
-  }
-
-  /// States plainly which part of the flow is simulated, so nobody assumes a
-  /// password was actually changed.
-  Widget _buildDemoBanner() {
-    final theme = Theme.of(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.secondaryContainer,
-        border: Border(
-          bottom: BorderSide(color: theme.colorScheme.outlineVariant),
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.science_outlined,
-            size: 18,
-            color: theme.colorScheme.onSecondaryContainer,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'מצב הדגמה — כל שלבי האימות מתבצעים מול השרת.\n'
-              'בקשת איפוס הסיסמה עצמה אינה נשלחת, והסיסמה לא תשתנה בפועל.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSecondaryContainer,
-                height: 1.5,
-              ),
-            ),
-          ),
         ],
       ),
     );
