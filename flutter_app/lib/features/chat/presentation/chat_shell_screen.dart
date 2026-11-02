@@ -876,8 +876,8 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       if (_canAccessShuttle) MainTab.shuttle,
       MainTab.helpdesk,
       if (_canAccessTicketManager) MainTab.ticketManager,
-      // Windows password reset runs against a local simulation on the web
-      // build, so the tab is exposed there for demonstration purposes.
+      // The Windows password-reset bot is exposed on the web build, where the
+      // final submission is simulated rather than applied.
       if (PasswordResetDemo.isEnabled) MainTab.passwordReset,
       MainTab.accessibility,
       if (_canAccessAdminGroups) MainTab.adminGroups,

@@ -122,22 +122,13 @@ class _PasswordResetBotScreenState
     });
   }
 
-  /// Whether this build simulates the backend instead of calling it.
+  /// Whether the final submission is simulated instead of performed. Every
+  /// preceding verification step runs against the real backend either way.
   bool get _isDemo => PasswordResetDemo.isEnabled;
 
-  String? get _currentUser {
-    final user = ref.read(currentUserProvider);
-    // The demo has to work even without a live session, so it falls back to a
-    // placeholder account rather than dead-ending on "please sign in again".
-    if (_isDemo) return user ?? PasswordResetDemo.fallbackUser;
-    return user;
-  }
+  String? get _currentUser => ref.read(currentUserProvider);
 
   bool get _canResetByUsernameFromCurrentUserInfo {
-    // Both entry points are always offered in the demo; the real build keeps
-    // the IT-department gate below.
-    if (_isDemo) return true;
-
     final user = (_currentUser ?? '').trim().toLowerCase();
     if (user.isEmpty) return false;
 
@@ -221,11 +212,8 @@ class _PasswordResetBotScreenState
     setState(() => _isLoading = true);
 
     try {
-      final requestId = _isDemo
-          ? await PasswordResetDemo.startResetPasswordByUsername(forUserName)
-          : await ref
-              .read(chatApiServiceProvider)
-              .startResetPasswordByUsername(user, forUserName);
+      final api = ref.read(chatApiServiceProvider);
+      final requestId = await api.startResetPasswordByUsername(user, forUserName);
       if (!mounted) return;
       setState(() {
         _activeResetByUsernameRequest = _ResetByUsernameRequest(
@@ -236,10 +224,7 @@ class _PasswordResetBotScreenState
         _isLoading = false;
       });
       _addMessage(
-        _isDemo
-            ? 'הבקשה נשמרה (מספר $requestId). '
-                'נשלח SMS עם קוד אימות למשתמש — הזן כאן את הקוד שקיבל:'
-            : 'הבקשה נשמרה. לאחר שה-SMS יישלח למשתמש, הזן כאן את קוד ה-SMS שקיבל:',
+        'הבקשה נשמרה. לאחר שה-SMS יישלח למשתמש, הזן כאן את קוד ה-SMS שקיבל:',
         isBot: true,
       );
     } on ApiException catch (e) {
@@ -273,16 +258,12 @@ class _PasswordResetBotScreenState
     setState(() => _isLoading = true);
 
     try {
-      final result = _isDemo
-          ? await PasswordResetDemo.verifyResetPasswordByUsernameSms(
-              request.requestId,
-              smsCode,
-            )
-          : await ref.read(chatApiServiceProvider).verifyResetPasswordByUsernameSms(
-                user,
-                request.requestId,
-                smsCode,
-              );
+      final api = ref.read(chatApiServiceProvider);
+      final result = await api.verifyResetPasswordByUsernameSms(
+        user,
+        request.requestId,
+        smsCode,
+      );
       if (!mounted) return;
 
       if (result.verified) {
@@ -334,9 +315,8 @@ class _PasswordResetBotScreenState
     setState(() => _isLoading = true);
 
     try {
-      final result = _isDemo
-          ? await PasswordResetDemo.verifyBirthYear(year)
-          : await ref.read(chatApiServiceProvider).verifyBirthYear(user, year);
+      final api = ref.read(chatApiServiceProvider);
+      final result = await api.verifyBirthYear(user, year);
       if (!mounted) return;
 
       if (result.verified) {
@@ -627,8 +607,8 @@ class _PasswordResetBotScreenState
     );
   }
 
-  /// Presenter aid: surfaces the scripted values the simulation accepts, so
-  /// the happy path can be driven without memorising them.
+  /// States plainly which part of the flow is simulated, so nobody assumes a
+  /// password was actually changed.
   Widget _buildDemoBanner() {
     final theme = Theme.of(context);
     return Container(
@@ -650,9 +630,8 @@ class _PasswordResetBotScreenState
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'מצב הדגמה — לא מתבצעת פנייה לשרת.\n'
-              'שנת לידה: ${PasswordResetDemo.birthYear}  •  '
-              'קוד SMS: ${PasswordResetDemo.smsCode}',
+              'מצב הדגמה — כל שלבי האימות מתבצעים מול השרת.\n'
+              'בקשת איפוס הסיסמה עצמה אינה נשלחת, והסיסמה לא תשתנה בפועל.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSecondaryContainer,
                 height: 1.5,
