@@ -215,7 +215,6 @@ class _AdminGroupsScreenState extends ConsumerState<AdminGroupsScreen> {
         onPressed: _openEditDialog,
         icon: const Icon(Icons.add),
         label: const Text('קבוצה חדשה'),
-        backgroundColor: AppColors.primary,
       ),
       body: _buildBody(),
     );

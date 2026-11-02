@@ -189,16 +189,21 @@ class _MessageComposerState extends ConsumerState<MessageComposer> {
       );
     }
 
-    // WhatsApp-style bar colours
-    const Color barBackground = Color(0xFFF0F2F5);
-    const Color fieldBackground = Colors.white;
-    const Color sendGreen = Color(0xFF1976D2);
-    const Color iconColor = Color(0xFF8696A0);
+    // Flat composer palette, derived from the Material 3 scheme.
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final Color barBackground = scheme.surface;
+    final Color fieldBackground = scheme.surfaceContainerLow;
+    final Color sendColor = scheme.primary;
+    final Color iconColor = scheme.onSurfaceVariant;
 
     return SafeArea(
       child: Container(
-        color: barBackground,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: barBackground,
+          // Hairline instead of elevation to lift the composer off the list.
+          border: Border(top: BorderSide(color: scheme.outlineVariant)),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -216,7 +221,7 @@ class _MessageComposerState extends ConsumerState<MessageComposer> {
                 },
               ),
 
-            // ── WhatsApp-style input row ──────────────────────────────────
+            // ── Pill input row ───────────────────────────────────────────
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -227,6 +232,7 @@ class _MessageComposerState extends ConsumerState<MessageComposer> {
                     decoration: BoxDecoration(
                       color: fieldBackground,
                       borderRadius: BorderRadius.circular(28),
+                      border: Border.all(color: scheme.outlineVariant),
                     ),
                     child: TextField(
                       controller: _textController,
@@ -239,13 +245,16 @@ class _MessageComposerState extends ConsumerState<MessageComposer> {
                       decoration: InputDecoration(
                         hintText: 'הקלד הודעה...',
                         hintTextDirection: TextDirection.rtl,
-                        hintStyle: const TextStyle(
-                          color: Color(0xFF8696A0),
+                        hintStyle: TextStyle(
+                          color: scheme.onSurfaceVariant,
                           fontSize: 15,
                         ),
+                        filled: false,
                         border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
                         // Emoji/sticker icon on the right (start in RTL)
-                        suffixIcon: const IconButton(
+                        suffixIcon: IconButton(
                           icon: Icon(
                             Icons.emoji_emotions_outlined,
                             color: iconColor,
@@ -256,7 +265,7 @@ class _MessageComposerState extends ConsumerState<MessageComposer> {
                         ),
                         // Attachment icon on the left (end in RTL)
                         prefixIcon: IconButton(
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.attach_file,
                             color: iconColor,
                             size: 24,
@@ -277,9 +286,9 @@ class _MessageComposerState extends ConsumerState<MessageComposer> {
 
                 const SizedBox(width: 6),
 
-                // ── Circular green send button ────────────────────────────
+                // ── Circular send button ──────────────────────────────────
                 Material(
-                  color: sendGreen,
+                  color: sendColor,
                   shape: const CircleBorder(),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
@@ -289,7 +298,7 @@ class _MessageComposerState extends ConsumerState<MessageComposer> {
                       height: 48,
                       child: Icon(
                         widget.editingMessage != null ? Icons.check : Icons.send,
-                        color: Colors.white,
+                        color: scheme.onPrimary,
                         size: 22,
                       ),
                     ),

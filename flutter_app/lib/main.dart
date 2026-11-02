@@ -58,12 +58,14 @@ Future<void> _bootstrap() async {
   ]);
   final httpClient = results[2] as HttpClient;
 
-  // Set system UI overlay style
+  // Set system UI overlay style — edge-to-edge, flat, matching the surface.
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.dark,
-      systemNavigationBarColor: Colors.white,
+      statusBarBrightness: Brightness.light,
+      systemNavigationBarColor: AppColors.surface,
+      systemNavigationBarDividerColor: AppColors.divider,
       systemNavigationBarIconBrightness: Brightness.dark,
     ),
   );
@@ -250,46 +252,58 @@ class _AuthRouterState extends ConsumerState<AuthRouter> {
   }
 }
 
-/// Splash screen shown while checking authentication
+/// Splash screen shown while checking authentication.
+///
+/// Flat by design: a light surface, the mark in a tonal container, and a
+/// slim linear progress bar instead of a saturated full-bleed brand slab.
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.primary,
+      backgroundColor: theme.colorScheme.surface,
       body: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            // App logo
+            // App logo on a tonal container — no shadow, no gradient.
             Container(
-              width: 120,
-              height: 120,
+              width: 112,
+              height: 112,
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(24),
+                color: theme.colorScheme.primaryContainer,
+                borderRadius: AppRadius.xlAll,
               ),
               child: Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(AppSpacing.lg),
                 child: Image.asset(
                   'assets/images/logo.png',
                   fit: BoxFit.contain,
                 ),
               ),
             ),
-            const SizedBox(height: 32),
-            const Text(
+            const SizedBox(height: AppSpacing.xl),
+            Text(
               'מרכז רפואי צפון',
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
+              style: theme.textTheme.headlineLarge,
             ),
-            const SizedBox(height: 48),
-            const CircularProgressIndicator(
-              valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'טוען את סביבת העבודה שלך',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: AppSpacing.xxl),
+            SizedBox(
+              width: 148,
+              child: ClipRRect(
+                borderRadius: AppRadius.pillAll,
+                child: LinearProgressIndicator(
+                  minHeight: 4,
+                  backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                ),
+              ),
             ),
           ],
         ),

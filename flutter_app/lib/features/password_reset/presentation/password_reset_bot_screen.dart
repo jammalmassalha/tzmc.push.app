@@ -639,20 +639,15 @@ class _PasswordResetBotScreenState
           ),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: isBot ? Colors.white : AppColors.primary,
+            color: isBot ? AppColors.surface : AppColors.primary,
+            // Flat bubbles: bot replies are outlined, user replies are solid.
+            border: isBot ? Border.all(color: AppColors.divider) : null,
             borderRadius: BorderRadiusDirectional.only(
-              topStart: const Radius.circular(16),
-              topEnd: const Radius.circular(16),
-              bottomEnd: isBot ? const Radius.circular(16) : Radius.zero,
-              bottomStart: isBot ? Radius.zero : const Radius.circular(16),
+              topStart: const Radius.circular(18),
+              topEnd: const Radius.circular(18),
+              bottomEnd: isBot ? const Radius.circular(18) : const Radius.circular(6),
+              bottomStart: isBot ? const Radius.circular(6) : const Radius.circular(18),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withAlpha(20),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
-              ),
-            ],
           ),
           child: Text(
             bubble.text,

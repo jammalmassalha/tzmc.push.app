@@ -84,16 +84,21 @@ class _TopToast extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = backgroundColor ?? Colors.black87;
+    final scheme = Theme.of(context).colorScheme;
+    final bg = backgroundColor ?? scheme.inverseSurface;
+    final fg = backgroundColor == null
+        ? scheme.onInverseSurface
+        : Colors.white;
+    // Flat toast: a solid inverse surface pill, no elevation.
     return SafeArea(
       child: Align(
         alignment: Alignment.topCenter,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Material(
             color: bg,
-            borderRadius: BorderRadius.circular(8),
-            elevation: 6,
+            borderRadius: BorderRadius.circular(12),
+            elevation: 0,
             child: Padding(
               padding:
                   const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -104,15 +109,14 @@ class _TopToast extends StatelessWidget {
                   Flexible(
                     child: Text(
                       message,
-                      style: const TextStyle(color: Colors.white),
+                      style: TextStyle(color: fg),
                       textDirection: ui.TextDirection.rtl,
                     ),
                   ),
                   const SizedBox(width: 8),
                   GestureDetector(
                     onTap: onDismiss,
-                    child: const Icon(Icons.close,
-                        color: Colors.white, size: 18),
+                    child: Icon(Icons.close, color: fg, size: 18),
                   ),
                 ],
               ),

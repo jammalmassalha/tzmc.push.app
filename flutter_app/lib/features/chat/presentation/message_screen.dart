@@ -544,12 +544,14 @@ class _MessageScreenState extends ConsumerState<MessageScreen> {
                     controller: _searchController,
                     focusNode: _searchFocus,
                     textDirection: ui.TextDirection.rtl,
-                    style: const TextStyle(color: Colors.white),
-                    cursorColor: Colors.white,
-                    decoration: InputDecoration(
+                    style: Theme.of(context).textTheme.bodyLarge,
+                    decoration: const InputDecoration(
                       hintText: 'חיפוש בשיחה...',
-                      hintStyle: TextStyle(color: Colors.white.withAlpha(178)),
+                      filled: false,
                       border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: EdgeInsets.zero,
                     ),
                   ),
                   actions: [
@@ -585,15 +587,18 @@ class _MessageScreenState extends ConsumerState<MessageScreen> {
                           radius: 20,
                           fallback: CircleAvatar(
                             radius: 20,
-                            backgroundColor: Colors.white24,
+                            backgroundColor:
+                                Theme.of(context).colorScheme.primaryContainer,
                             child: Text(
                               chatInfo.title.isNotEmpty
                                   ? chatInfo.title[0].toUpperCase()
                                   : '?',
-                              style: const TextStyle(
-                                color: Colors.white,
+                              style: TextStyle(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onPrimaryContainer,
                                 fontSize: 16,
-                                fontWeight: FontWeight.bold,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
@@ -928,7 +933,8 @@ class _MessageScreenState extends ConsumerState<MessageScreen> {
                               foregroundColor: Theme.of(context)
                                   .colorScheme
                                   .onPrimaryContainer,
-                              elevation: 2,
+                              elevation: 0,
+                              shape: const CircleBorder(),
                               child: const Icon(Icons.keyboard_arrow_down),
                             ),
                           ),
@@ -955,18 +961,13 @@ class _MessageScreenState extends ConsumerState<MessageScreen> {
                                 vertical: 6,
                               ),
                               decoration: BoxDecoration(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .surfaceContainerHighest
-                                    .withAlpha(230),
-                                borderRadius: BorderRadius.circular(16),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withAlpha(25),
-                                    blurRadius: 4,
-                                    offset: const Offset(0, 1),
-                                  ),
-                                ],
+                                color: Theme.of(context).colorScheme.surface,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .outlineVariant,
+                                ),
                               ),
                               child: Text(
                                 _stickyDate!,
@@ -1119,66 +1120,32 @@ class _MessageScreenState extends ConsumerState<MessageScreen> {
   }
 
   Widget _buildUnreadDivider(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    // Flat marker: one hairline rule carrying a tonal pill — the previous
+    // triple-rule + glow stack read as heavy chrome.
     return Padding(
       key: _unreadDividerKey,
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Column(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Row(
         children: [
-          // Top line for visual hierarchy
+          Expanded(child: Divider(color: scheme.primary.withValues(alpha: 0.4))),
+          const SizedBox(width: 12),
           Container(
-            height: 3,
-            color: const Color(0xFF1976D2),
-            margin: const EdgeInsets.only(bottom: 8),
-          ),
-          Row(
-            children: [
-              const Expanded(
-                child: Divider(
-                  color: Color(0xFF1976D2),
-                  thickness: 2,
-                ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              color: scheme.primaryContainer,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '${widget.initialUnreadCount} הודעות שלא נקראו',
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: scheme.onPrimaryContainer,
+                fontWeight: FontWeight.w700,
               ),
-              const SizedBox(width: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1976D2),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF1976D2).withAlpha((255 * 0.3).round()),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Text(
-                  '${widget.initialUnreadCount} הודעות שלא נקראו',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Divider(
-                  color: Color(0xFF1976D2),
-                  thickness: 2,
-                ),
-              ),
-            ],
+            ),
           ),
-          // Bottom line for visual hierarchy
-          Container(
-            height: 3,
-            color: const Color(0xFF1976D2),
-            margin: const EdgeInsets.only(top: 8),
-          ),
+          const SizedBox(width: 12),
+          Expanded(child: Divider(color: scheme.primary.withValues(alpha: 0.4))),
         ],
       ),
     );
@@ -2186,11 +2153,16 @@ class _MessageBubble extends StatelessWidget {
                   color: isOutgoing
                       ? AppColors.outgoingBubble
                       : AppColors.incomingBubble,
+                  // Flat bubbles: the incoming side is separated from the
+                  // tonal chat backdrop by a hairline, never a drop shadow.
+                  border: isOutgoing
+                      ? null
+                      : Border.all(color: AppColors.chatBubbleIncomingBorder),
                   borderRadius: BorderRadius.only(
-                    topLeft: const Radius.circular(16),
-                    topRight: const Radius.circular(16),
-                    bottomLeft: Radius.circular(isOutgoing ? 4 : 16),
-                    bottomRight: Radius.circular(isOutgoing ? 16 : 4),
+                    topLeft: Radius.circular(isOutgoing ? 18 : 6),
+                    topRight: const Radius.circular(18),
+                    bottomLeft: const Radius.circular(18),
+                    bottomRight: Radius.circular(isOutgoing ? 6 : 18),
                   ),
                 ),
                 child: Column(
