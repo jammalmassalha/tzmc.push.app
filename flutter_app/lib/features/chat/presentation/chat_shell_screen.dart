@@ -375,41 +375,22 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     final theme = Theme.of(context);
     return Scaffold(
       appBar: _buildAppBar(currentTab),
-      // Flat desktop shell: a single tonal backdrop with one outlined
-      // workspace panel — no gradient wash, no floating drop shadow.
+      // Flat desktop shell: edge-to-edge workspace, no floating card, no
+      // rounded corners — panes are separated by hairline rules only.
       body: ColoredBox(
-        color: theme.scaffoldBackgroundColor,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1580),
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.xl),
-              child: Container(
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surface,
-                  borderRadius: AppRadius.lgAll,
-                  border: Border.all(color: theme.colorScheme.outlineVariant),
-                ),
-                child: Row(
-                  children: [
-                    if (_visibleTabs.length >= 2) ...[
-                      _buildDesktopNavigationRail(currentTab),
-                      Container(
-                        width: 1,
-                        color: theme.colorScheme.outlineVariant,
-                      ),
-                    ],
-                    Expanded(
-                      child: _isChatSplitTab(currentTab)
-                          ? _buildDesktopChatLayout(chatState, currentTab)
-                          : _buildDesktopContentCard(_buildTabBody(currentTab)),
-                    ),
-                  ],
-                ),
-              ),
+        color: theme.colorScheme.surface,
+        child: Row(
+          children: [
+            if (_visibleTabs.length >= 2) ...[
+              _buildDesktopNavigationRail(currentTab),
+              Container(width: 1, color: theme.colorScheme.outlineVariant),
+            ],
+            Expanded(
+              child: _isChatSplitTab(currentTab)
+                  ? _buildDesktopChatLayout(chatState, currentTab)
+                  : _buildDesktopContentCard(_buildTabBody(currentTab)),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -741,22 +722,11 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     }
   }
 
+  /// Full-bleed content surface for non-split tabs.
   Widget _buildDesktopContentCard(Widget child) {
-    final theme = Theme.of(context);
     return ColoredBox(
-      color: theme.colorScheme.surfaceContainerLow,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: AppRadius.mdAll,
-            border: Border.all(color: theme.colorScheme.outlineVariant),
-          ),
-          child: child,
-        ),
-      ),
+      color: Theme.of(context).colorScheme.surface,
+      child: child,
     );
   }
 
@@ -1129,12 +1099,14 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     }
   }
 
+  /// Container tints, not the base tones — this icon sits on the coloured
+  /// app bar, where the dark base green/amber would be unreadable.
   Color _getConnectionColor(RealtimeTransportMode mode) {
     switch (mode) {
       case RealtimeTransportMode.socket:
-        return AppColors.success;
+        return AppColors.successContainer;
       case RealtimeTransportMode.sse:
-        return AppColors.warning;
+        return AppColors.warningContainer;
       case RealtimeTransportMode.polling:
         return Colors.white70;
     }

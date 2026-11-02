@@ -274,36 +274,34 @@ class AppTheme {
       visualDensity: VisualDensity.standard,
 
       // ── App bar: a plain surface with a hairline, not a colored slab ────
+      // The header keeps the brand colour — it is the one coloured band in
+      // the app. Flat is still enforced: no elevation, tint or shadow.
       appBarTheme: AppBarTheme(
-        backgroundColor: scheme.surface,
-        foregroundColor: scheme.onSurface,
+        backgroundColor: scheme.primary,
+        foregroundColor: scheme.onPrimary,
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
         titleSpacing: AppSpacing.lg,
-        iconTheme: IconThemeData(color: scheme.onSurfaceVariant, size: 22),
-        actionsIconTheme:
-            IconThemeData(color: scheme.onSurfaceVariant, size: 22),
+        iconTheme: IconThemeData(color: scheme.onPrimary, size: 22),
+        actionsIconTheme: IconThemeData(color: scheme.onPrimary, size: 22),
         titleTextStyle: textTheme.titleLarge?.copyWith(
           fontSize: 19,
           fontWeight: FontWeight.w700,
           letterSpacing: -0.2,
-          color: scheme.onSurface,
+          color: scheme.onPrimary,
         ),
-        systemOverlayStyle: isLight
-            ? SystemUiOverlayStyle.dark.copyWith(
-                statusBarColor: Colors.transparent,
-                systemNavigationBarColor: AppColors.surface,
-                systemNavigationBarIconBrightness: Brightness.dark,
-              )
-            : SystemUiOverlayStyle.light.copyWith(
-                statusBarColor: Colors.transparent,
-                systemNavigationBarColor: AppColors.darkSurface,
-                systemNavigationBarIconBrightness: Brightness.light,
-              ),
-        shape: Border(bottom: hairline(hairlineColor)),
+        // Status bar icons are always light: the bar behind them is the
+        // saturated primary in both light and dark themes.
+        systemOverlayStyle: SystemUiOverlayStyle.light.copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor:
+              isLight ? AppColors.surface : AppColors.darkSurface,
+          systemNavigationBarIconBrightness:
+              isLight ? Brightness.dark : Brightness.light,
+        ),
       ),
 
       // ── Cards: outlined, zero elevation ────────────────────────────────
