@@ -1,7 +1,11 @@
 /// Password Reset Bot Screen
 ///
 /// A Hebrew-language chat-bot UI that guides the user through a
-/// Windows password reset flow, mobile (iOS / Android) only.
+/// Windows password reset flow.
+///
+/// On mobile every step is executed against the real backend. On the web build
+/// the same steps are served by [PasswordResetDemo], a local simulation, so the
+/// flow can be presented end-to-end without touching Active Directory.
 library;
 
 import 'dart:async';
@@ -9,6 +13,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/password_reset_demo.dart';
 import '../../../core/api/chat_api_service.dart';
 import '../../../core/models/chat_models.dart';
 import '../../../core/services/chat_store_service.dart';
@@ -104,6 +109,7 @@ class _PasswordResetBotScreenState
   void _reset() {
     _pollTimer?.cancel();
     _pollTimer = null;
+    if (_isDemo) PasswordResetDemo.reset();
     setState(() {
       _step = _BotStep.idle;
       _messages.clear();
@@ -115,6 +121,10 @@ class _PasswordResetBotScreenState
       _verifiedSmsCode = null;
     });
   }
+
+  /// Whether the final submission is simulated instead of performed. Every
+  /// preceding verification step runs against the real backend either way.
+  bool get _isDemo => PasswordResetDemo.isEnabled;
 
   String? get _currentUser => ref.read(currentUserProvider);
 
@@ -168,7 +178,7 @@ class _PasswordResetBotScreenState
       _activeResetByUsernameRequest = null;
       _verifiedSmsCode = null;
     });
-    _addMessage('Reset password by username', isBot: false);
+    _addMessage('איפוס סיסמה לפי שם משתמש', isBot: false);
     _addMessage('אנא הזן את שם המשתמש שעבורו תרצה לאפס סיסמה:', isBot: true);
   }
 
@@ -394,11 +404,14 @@ class _PasswordResetBotScreenState
       });
       _addMessage('הבקשה בטיפול, אנא המתן...', isBot: true);
 
-      final api = ref.read(chatApiServiceProvider);
       // Success is defined by the submit request completing without an API
       // error; some server responses intentionally omit a requestId, and the
       // follow-up status polling is keyed by the authenticated user.
-      await api.submitPasswordReset(user, password);
+      if (_isDemo) {
+        await PasswordResetDemo.submitPasswordReset(user);
+      } else {
+        await ref.read(chatApiServiceProvider).submitPasswordReset(user, password);
+      }
       if (!mounted) return;
       setState(() => _isLoading = false);
       _startPolling(user);
@@ -459,13 +472,18 @@ class _PasswordResetBotScreenState
       });
       _addMessage('הבקשה בטיפול, אנא המתן...', isBot: true);
 
-      final api = ref.read(chatApiServiceProvider);
-      await api.submitResetPasswordByUsernamePassword(
-        user,
-        request.requestId,
-        verifiedSmsCode,
-        password,
-      );
+      if (_isDemo) {
+        await PasswordResetDemo.submitResetPasswordByUsernamePassword(
+          request.requestId,
+        );
+      } else {
+        await ref.read(chatApiServiceProvider).submitResetPasswordByUsernamePassword(
+              user,
+              request.requestId,
+              verifiedSmsCode,
+              password,
+            );
+      }
       if (!mounted) return;
       setState(() => _isLoading = false);
       _startByUsernamePolling(user, request.requestId);
@@ -505,8 +523,9 @@ class _PasswordResetBotScreenState
         return;
       }
       try {
-        final api = ref.read(chatApiServiceProvider);
-        final response = await api.getPasswordResetStatus(user);
+        final response = _isDemo
+            ? await PasswordResetDemo.getPasswordResetStatus(user)
+            : await ref.read(chatApiServiceProvider).getPasswordResetStatus(user);
         if (!mounted) return;
         if (response != null && response.isNotEmpty) {
           _pollTimer?.cancel();
@@ -537,8 +556,11 @@ class _PasswordResetBotScreenState
         return;
       }
       try {
-        final api = ref.read(chatApiServiceProvider);
-        final response = await api.getResetPasswordByUsernameStatus(user, requestId);
+        final response = _isDemo
+            ? await PasswordResetDemo.getResetPasswordByUsernameStatus(requestId)
+            : await ref
+                .read(chatApiServiceProvider)
+                .getResetPasswordByUsernameStatus(user, requestId);
         if (!mounted) return;
         if (response != null && response.isNotEmpty) {
           _pollTimer?.cancel();

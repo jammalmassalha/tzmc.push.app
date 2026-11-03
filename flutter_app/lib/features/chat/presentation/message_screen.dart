@@ -544,9 +544,18 @@ class _MessageScreenState extends ConsumerState<MessageScreen> {
                     controller: _searchController,
                     focusNode: _searchFocus,
                     textDirection: ui.TextDirection.rtl,
-                    style: Theme.of(context).textTheme.bodyLarge,
-                    decoration: const InputDecoration(
+                    cursorColor: Theme.of(context).colorScheme.onPrimary,
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      color: Theme.of(context).colorScheme.onPrimary,
+                    ),
+                    decoration: InputDecoration(
                       hintText: 'חיפוש בשיחה...',
+                      hintStyle: TextStyle(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .onPrimary
+                            .withValues(alpha: 0.7),
+                      ),
                       filled: false,
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
