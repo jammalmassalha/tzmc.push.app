@@ -412,6 +412,11 @@ class ChatStoreNotifier extends Notifier<ChatState> {
   /// empty DB and mark all historical messages as unread.
   bool _initialSyncCompleted = false;
 
+  /// True once the server's authoritative `chats[].unreadCount` has been
+  /// applied for this session. Until then the badges are deliberately empty
+  /// rather than being rebuilt from locally re-imported history.
+  bool _serverUnreadApplied = false;
+
   /// Guards against launching two concurrent initial revalidations when
   /// [initialize] is invoked again before the first background sync finishes.
   bool _initialSyncInFlight = false;
@@ -731,6 +736,46 @@ class ChatStoreNotifier extends Notifier<ChatState> {
     }
   }
 
+  /// Extracts the authoritative per-chat unread counts from a `/messages/sync`
+  /// response.
+  ///
+  /// The server returns `chats[].unreadCount` on the initial (full) sync. That
+  /// is the only source that knows what the user has actually read, because
+  /// reads performed on another device never reach this client's local state.
+  /// Returns `null` when there is nothing authoritative to apply — a delta
+  /// sync carrying no chat list, or a non-web platform — so callers can tell
+  /// "the server says everything is read" (an empty map) apart from "the
+  /// server did not say", and fall back to their previous behaviour.
+  Map<String, int>? _unreadFromServerChats(List<dynamic> chats) {
+    // Web only. Mobile keeps its existing semantics, where the FCM background
+    // tray contributes counts for pushes the server has not yet accounted for;
+    // letting the server overwrite those would drop badges on that platform.
+    if (!kIsWeb) return null;
+    if (chats.isEmpty) return null;
+    final unread = <String, int>{};
+    for (final raw in chats) {
+      if (raw is! Map) continue;
+      final id = '${raw['chatId'] ?? raw['id'] ?? ''}'.trim();
+      if (id.isEmpty) continue;
+      final value = raw['unreadCount'];
+      final count = value is num
+          ? value.toInt()
+          : int.tryParse('${value ?? ''}') ?? 0;
+      if (count > 0) unread[normalizeChatId(id)] = count;
+    }
+    return unread;
+  }
+
+  /// Replaces the badge state with the server's view. Anything the server does
+  /// not list as unread is treated as read, which is what makes a fresh load
+  /// start clean instead of re-counting backfilled history.
+  void _applyServerUnread(List<dynamic> chats) {
+    final serverUnread = _unreadFromServerChats(chats);
+    if (serverUnread == null) return;
+    state = state.copyWith(unreadByChat: serverUnread);
+    _serverUnreadApplied = true;
+  }
+
   Future<void> _applyHydrationMessages(List<dynamic> rawMessages) async {
     if (rawMessages.isEmpty) return;
 
@@ -911,6 +956,10 @@ class ChatStoreNotifier extends Notifier<ChatState> {
         // keeps animating while hydration completes.
         await Future<void>.delayed(Duration.zero);
         await _applyHydrationMessages(hydrationMessages);
+        // The badges come from the server, never from re-importing history:
+        // every message above is "new" to this session's empty state, so
+        // counting them locally would mark every chat unread.
+        _applyServerUnread(hydrationChats);
         hydratedFromServer = true;
         final nextCursor = hydration.nextSyncTimestamp;
         if (nextCursor > _syncCursorMs) {
@@ -1650,7 +1699,13 @@ class ChatStoreNotifier extends Notifier<ChatState> {
         if (needsFullSync) {
           final unreadBaseline = Map<String, int>.from(state.unreadByChat);
           await _applyImportedMessages(normalizedMessages);
-          state = state.copyWith(unreadByChat: unreadBaseline);
+          final serverUnread = _unreadFromServerChats(updatedChats);
+          if (serverUnread != null) {
+            state = state.copyWith(unreadByChat: serverUnread);
+            _serverUnreadApplied = true;
+          } else {
+            state = state.copyWith(unreadByChat: unreadBaseline);
+          }
           if (syncResult.nextSyncTimestamp > _syncCursorMs) {
             _syncCursorMs = syncResult.nextSyncTimestamp;
             await _writeSyncCursor(user);
@@ -1701,12 +1756,14 @@ class ChatStoreNotifier extends Notifier<ChatState> {
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     final activeChatId = normalizeChatId(state.currentChatId ?? '');
     final unreadIncrements = <String, int>{};
-    for (final m in prepared.textMessages) {
-      if (m.messageId.isEmpty || knownIds.contains(m.messageId)) continue;
-      if (m.direction != MessageDirection.incoming) continue;
-      final chatId = normalizeChatId(m.chatId);
-      if (chatId == activeChatId && isAppForeground) continue;
-      unreadIncrements[chatId] = (unreadIncrements[chatId] ?? 0) + 1;
+    if (_canIncrementUnread) {
+      for (final m in prepared.textMessages) {
+        if (m.messageId.isEmpty || knownIds.contains(m.messageId)) continue;
+        if (m.direction != MessageDirection.incoming) continue;
+        final chatId = normalizeChatId(m.chatId);
+        if (chatId == activeChatId && isAppForeground) continue;
+        unreadIncrements[chatId] = (unreadIncrements[chatId] ?? 0) + 1;
+      }
     }
 
     if (prepared.textMessages.isNotEmpty) {
@@ -1813,10 +1870,16 @@ class ChatStoreNotifier extends Notifier<ChatState> {
           await _writeSyncCursor(user);
         }
 
-        // Explicitly clear any unread counts that may have been accumulated
-        // from realtime messages (socket/SSE) that arrived concurrently during
-        // the batch import.
-        state = state.copyWith(unreadByChat: unreadBaseline);
+        // The batch import above re-adds the whole history, so any counts it
+        // produced are meaningless. Prefer the server's chat list; fall back to
+        // the pre-import baseline when this response carried none.
+        final serverUnread = _unreadFromServerChats(chats);
+        if (serverUnread != null) {
+          state = state.copyWith(unreadByChat: serverUnread);
+          _serverUnreadApplied = true;
+        } else {
+          state = state.copyWith(unreadByChat: unreadBaseline);
+        }
       } else {
         // Incremental update: use the normal per-message handler so that new
         // messages increment unread counts for the user.
@@ -1982,8 +2045,10 @@ class ChatStoreNotifier extends Notifier<ChatState> {
         syncProgressLabel: 'מסיים...',
       );
 
-      // 7. Reset unread counters — mirrors Angular's `this.unreadByChat.set({})`.
-      state = state.copyWith(unreadByChat: const {});
+      // 7. Adopt the server's unread counts. The full re-import above made
+      //    every message look new, so the only trustworthy source is the
+      //    `unreadCount` the server returned with the chat list.
+      _applyServerUnread(syncedChats);
 
       // 8. Persist to disk immediately (do not defer via _schedulePersistence so
       //    that data survives an app close that happens right after the sync).
@@ -1997,17 +2062,16 @@ class ChatStoreNotifier extends Notifier<ChatState> {
       // revalidation never ran (e.g. sync triggered right after login).
       _initialSyncCompleted = true;
     } finally {
-      // Safety reset: ensure unread counters are always zero when a full sync
-      // finishes, whether it succeeded or failed.  During the sync the local
-      // state is cleared and repopulated; any realtime deliveries or poll ticks
-      // that fire between async steps can increment unreads for messages that
-      // already belong to the (now-cleared) history.  Resetting here guarantees
-      // the chat list shows a clean slate once the sync completes.
+      // Safety reset: during the sync the local state is cleared and
+      // repopulated, so realtime deliveries or poll ticks firing between async
+      // steps can inflate badges for messages that belong to the (now-cleared)
+      // history. Fall back to a clean slate only when the server never told us
+      // what is unread; otherwise its counts, applied above, must survive.
       state = state.copyWith(
         isSyncing: false,
         syncProgressPercent: 0,
         syncProgressLabel: '',
-        unreadByChat: const {},
+        unreadByChat: _serverUnreadApplied ? state.unreadByChat : const {},
       );
     }
   }
@@ -3899,6 +3963,19 @@ class ChatStoreNotifier extends Notifier<ChatState> {
     }
   }
 
+  /// Whether a newly applied message may raise a badge.
+  ///
+  /// Before the server's counts have been adopted, the local state is still
+  /// being rebuilt from the server's history: every message looks new, so
+  /// counting them would mark every chat unread. Badges therefore stay under
+  /// the server's control until that baseline lands.
+  ///
+  /// [_initialSyncCompleted] is the release valve: a sync that returns no chat
+  /// list (empty account, partial failure) must not leave the session unable
+  /// to ever raise a badge for genuinely new traffic.
+  bool get _canIncrementUnread =>
+      !kIsWeb || _serverUnreadApplied || _initialSyncCompleted;
+
   void _handleIncomingTextMessage(IncomingServerMessage msg) {
     final chatMessage = _buildChatMessageFromServer(msg);
     if (chatMessage != null) {
@@ -3917,6 +3994,7 @@ class ChatStoreNotifier extends Notifier<ChatState> {
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
       final activeChatId = normalizeChatId(state.currentChatId ?? '');
       if (isNew &&
+          _canIncrementUnread &&
           (chatMessage.chatId != activeChatId || !isAppForeground) &&
           chatMessage.direction == MessageDirection.incoming) {
         final newUnread = Map<String, int>.from(state.unreadByChat);
@@ -4390,6 +4468,11 @@ class ChatStoreNotifier extends Notifier<ChatState> {
   /// common case).
   Future<Map<String, int>> _restoreUnreadCounts() async {
     final restored = <String, int>{};
+    // On web the server's chat list is authoritative and arrives moments later
+    // in the startup sync. Seeding from the local snapshot here only produces
+    // stale badges on first paint — including for chats the user already read
+    // on another device — so the list starts fully read instead.
+    if (kIsWeb) return restored;
     try {
       final stored = await _db.getAllUnreadCounts();
       stored.forEach((chatId, count) {
@@ -4770,6 +4853,7 @@ class ChatStoreNotifier extends Notifier<ChatState> {
     _pendingSyncFloorMs = null;
     _syncCursorMs = 0;
     _initialSyncCompleted = false;
+    _serverUnreadApplied = false;
 
     await _db.clearAll();
     if (previousUser != null && previousUser.trim().isNotEmpty) {
