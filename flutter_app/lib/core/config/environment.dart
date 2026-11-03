@@ -2,11 +2,11 @@
 ///
 /// **CORS Configuration Note:**
 /// The Flutter web app can be hosted anywhere, but [baseUrl] must always point
-/// to the canonical backend host: `https://www.tzmc.co.il/notify`.
+/// to the canonical backend host: `https://tzmc.app/notify`.
 ///
 /// Example:
-/// - If deployed at `https://www.tzmc.co.il/fluttertest/`
-///   → baseUrl should still be `https://www.tzmc.co.il/notify`
+/// - If deployed at `https://app.tzmc.app/`
+///   → baseUrl should still be `https://tzmc.app/notify`
 ///
 /// The backend must allow the web app origin in `ALLOWED_HOSTS` and return the
 /// proper CORS headers when the app is hosted on a different origin.
@@ -31,18 +31,18 @@ class EnvironmentConfig {
     this.enableAnalytics = false,
   });
 
-  /// Development environment pointing to production backend
+  /// Development environment pointing to production backend (AWS EC2)
   static const EnvironmentConfig development = EnvironmentConfig(
     environment: Environment.development,
-    baseUrl: 'https://www.tzmc.co.il/notify',
+    baseUrl: 'https://tzmc.app/notify',
     enableLogging: true,
     enableAnalytics: false,
   );
 
-  /// Production environment
+  /// Production environment (AWS EC2)
   static const EnvironmentConfig production = EnvironmentConfig(
     environment: Environment.production,
-    baseUrl: 'https://www.tzmc.co.il/notify',
+    baseUrl: 'https://tzmc.app/notify',
     enableLogging: false,
     enableAnalytics: true,
   );
