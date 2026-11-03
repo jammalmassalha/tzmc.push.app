@@ -13,6 +13,7 @@
 ///    - Access-Control-Allow-Headers: Content-Type, Authorization, X-CSRF-Token, etc.
 /// 3. Handle OPTIONS preflight requests before any route handlers
 ///
+/// The backend must be configured to serve from: https://tzmc.app/notify (AWS EC2)
 /// See CORS_DEPLOYMENT_GUIDE.md for detailed deployment instructions.
 library;
 

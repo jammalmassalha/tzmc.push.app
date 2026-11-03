@@ -8958,7 +8958,7 @@ export class ChatStoreService {
       try {
         const parsed = new URL(
           messageData.url.trim(),
-          typeof window !== 'undefined' ? window.location.origin : 'https://www.tzmc.co.il'
+          typeof window !== 'undefined' ? window.location.origin : 'https://tzmc.app'
         );
         const chatFromUrl = String(parsed.searchParams.get('chat') || '').trim();
         if (chatFromUrl) {
