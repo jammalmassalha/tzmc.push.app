@@ -16,7 +16,7 @@ export interface RuntimeConfig {
   userChatGroupsUrl: string;
 }
 
-const DEFAULT_REMOTE_ORIGIN = 'https://www.tzmc.co.il';
+const DEFAULT_REMOTE_ORIGIN = 'https://tzmc.app';
 
 function resolveBackendOrigin(): string {
   if (typeof window === 'undefined') {

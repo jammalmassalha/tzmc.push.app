@@ -31,9 +31,9 @@
     {
       "name": "notify-api",
       "urls": [
-        "https://www.tzmc.co.il/notify/version**",
-        "https://www.tzmc.co.il/notify/groups**",
-        "https://www.tzmc.co.il/notify/messages**"
+        "https://tzmc.app/notify/version**",
+        "https://tzmc.app/notify/groups**",
+        "https://tzmc.app/notify/messages**"
       ],
       "cacheConfig": {
         "strategy": "freshness",
