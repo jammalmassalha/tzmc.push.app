@@ -193,15 +193,18 @@ function detectPhoneAction(method, path) {
  */
 function extractTargetUserId(req) {
     // Try URL params
-    if (req.params.userId)
-        return req.params.userId;
-    if (req.params.id)
-        return req.params.id;
+    const userId = req.params.userId;
+    if (userId)
+        return userId;
+    const id = req.params.id;
+    if (id)
+        return id;
     // Try body
-    if (req.body?.userId)
-        return req.body.userId;
-    if (req.body?.id)
-        return req.body.id;
+    const body = req.body;
+    if (body?.userId)
+        return body.userId;
+    if (body?.id)
+        return body.id;
     return undefined;
 }
 /**
@@ -256,12 +259,14 @@ function previewRequestBody(body) {
  * Assess risk level based on context
  */
 function assessRiskLevel(req, action) {
+    const userReq = req;
     // CRITICAL: Exporting many records
     if (action === 'EXPORT')
         return 'critical';
     // HIGH: Accessing other users' data without admin role
-    if (action === 'VIEW' && req.user?.role !== 'admin') {
-        if (req.user?.id !== (req.params.userId || req.params.id)) {
+    if (action === 'VIEW' && userReq.user?.role !== 'admin') {
+        const targetId = req.params.userId || req.params.id;
+        if (userReq.user?.id !== targetId) {
             return 'high';
         }
     }
@@ -269,7 +274,8 @@ function assessRiskLevel(req, action) {
     if (action === 'UPDATE')
         return 'medium';
     // LOW: Viewing own phone or verifying
-    if (action === 'VIEW' && req.user?.id === (req.params.userId || req.params.id))
+    const targetId = req.params.userId || req.params.id;
+    if (action === 'VIEW' && userReq.user?.id === targetId)
         return 'low';
     return 'low';
 }
@@ -306,22 +312,24 @@ function setupPhoneAudit(app, database) {
     // Add middleware to all routes
     app.use(createPhoneAuditMiddleware());
     // Admin endpoint to view audit logs
-    app.get('/admin/audit/phone-access', (req, res) => {
-        if (req.user?.role !== 'admin') {
+    app.get('/admin/audit/phone-access', async (req, res) => {
+        const userReq = req;
+        if (userReq.user?.role !== 'admin') {
             return res.status(403).json({ error: 'Forbidden' });
         }
-        const logs = PhoneAccessAuditLogger.queryLogs({
+        const logs = await PhoneAccessAuditLogger.queryLogs({
             startDate: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000), // Last 7 days
             limit: 100,
         });
         res.json(logs);
     });
     // Alert endpoint for suspicious activity
-    app.get('/admin/audit/alerts', (req, res) => {
-        if (req.user?.role !== 'admin') {
+    app.get('/admin/audit/alerts', async (req, res) => {
+        const userReq = req;
+        if (userReq.user?.role !== 'admin') {
             return res.status(403).json({ error: 'Forbidden' });
         }
-        const logs = PhoneAccessAuditLogger.queryLogs({
+        const logs = await PhoneAccessAuditLogger.queryLogs({
             riskLevel: 'critical',
             startDate: new Date(Date.now() - 24 * 60 * 60 * 1000), // Last 24 hours
         });

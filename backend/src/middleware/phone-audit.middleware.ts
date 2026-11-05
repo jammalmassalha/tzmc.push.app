@@ -5,7 +5,7 @@
  * Integrates with Express to log every request that touches PII
  */
 
-import { Request, Response, NextFunction } from 'express';
+import { Request, Response, NextFunction, Application } from 'express';
 
 /**
  * Interface for audit log entries
@@ -173,14 +173,14 @@ export function createPhoneAuditMiddleware() {
 
       if (hasPhone && action) {
         const entry: PhoneAccessAuditLog = {
-          user_id: req.user?.id || 'anonymous',
+          user_id: (req as any).user?.id || 'anonymous',
           action: action,
           target_user_id: extractTargetUserId(req),
           masked_phone: extractMaskedPhone(responseBody),
           ip_address: getClientIp(req),
           user_agent: req.get('user-agent') || 'unknown',
           endpoint: req.path,
-          request_body_preview: previewRequestBody(req.body),
+          request_body_preview: previewRequestBody((req as any).body),
           response_code: res.statusCode,
           timestamp: new Date(),
           risk_level: assessRiskLevel(req, action),
@@ -241,12 +241,16 @@ function detectPhoneAction(method: string, path: string): string | null {
  */
 function extractTargetUserId(req: Request): string | undefined {
   // Try URL params
-  if (req.params.userId) return req.params.userId;
-  if (req.params.id) return req.params.id;
+  const userId = (req.params.userId as string);
+  if (userId) return userId;
+  
+  const id = (req.params.id as string);
+  if (id) return id;
 
   // Try body
-  if (req.body?.userId) return req.body.userId;
-  if (req.body?.id) return req.body.id;
+  const body = (req as any).body;
+  if (body?.userId) return body.userId;
+  if (body?.id) return body.id;
 
   return undefined;
 }
@@ -311,12 +315,15 @@ function assessRiskLevel(
   req: Request,
   action: string
 ): 'low' | 'medium' | 'high' | 'critical' {
+  const userReq = (req as any);
+  
   // CRITICAL: Exporting many records
   if (action === 'EXPORT') return 'critical';
 
   // HIGH: Accessing other users' data without admin role
-  if (action === 'VIEW' && req.user?.role !== 'admin') {
-    if (req.user?.id !== (req.params.userId || req.params.id)) {
+  if (action === 'VIEW' && userReq.user?.role !== 'admin') {
+    const targetId = (req.params.userId as string) || (req.params.id as string);
+    if (userReq.user?.id !== targetId) {
       return 'high';
     }
   }
@@ -325,7 +332,8 @@ function assessRiskLevel(
   if (action === 'UPDATE') return 'medium';
 
   // LOW: Viewing own phone or verifying
-  if (action === 'VIEW' && req.user?.id === (req.params.userId || req.params.id)) 
+  const targetId = (req.params.userId as string) || (req.params.id as string);
+  if (action === 'VIEW' && userReq.user?.id === targetId) 
     return 'low';
 
   return 'low';
@@ -359,7 +367,7 @@ export const AUDIT_TABLE_MIGRATION = `
 /**
  * Example Express setup
  */
-export function setupPhoneAudit(app: any, database: any) {
+export function setupPhoneAudit(app: Application, database: any) {
   // Initialize audit logger with database connection
   PhoneAccessAuditLogger.initialize(database);
 
@@ -367,12 +375,13 @@ export function setupPhoneAudit(app: any, database: any) {
   app.use(createPhoneAuditMiddleware());
 
   // Admin endpoint to view audit logs
-  app.get('/admin/audit/phone-access', (req, res) => {
-    if (req.user?.role !== 'admin') {
+  app.get('/admin/audit/phone-access', async (req: Request, res: Response) => {
+    const userReq = (req as any);
+    if (userReq.user?.role !== 'admin') {
       return res.status(403).json({ error: 'Forbidden' });
     }
 
-    const logs = PhoneAccessAuditLogger.queryLogs({
+    const logs = await PhoneAccessAuditLogger.queryLogs({
       startDate: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),  // Last 7 days
       limit: 100,
     });
@@ -381,12 +390,13 @@ export function setupPhoneAudit(app: any, database: any) {
   });
 
   // Alert endpoint for suspicious activity
-  app.get('/admin/audit/alerts', (req, res) => {
-    if (req.user?.role !== 'admin') {
+  app.get('/admin/audit/alerts', async (req: Request, res: Response) => {
+    const userReq = (req as any);
+    if (userReq.user?.role !== 'admin') {
       return res.status(403).json({ error: 'Forbidden' });
     }
 
-    const logs = PhoneAccessAuditLogger.queryLogs({
+    const logs = await PhoneAccessAuditLogger.queryLogs({
       riskLevel: 'critical',
       startDate: new Date(Date.now() - 24 * 60 * 60 * 1000),  // Last 24 hours
     });
