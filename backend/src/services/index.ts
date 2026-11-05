@@ -8,3 +8,4 @@ export * from './notification.service';
 export * from './auth-sms.service';
 export * from './session.service';
 export * from './remote-employee-sync.service';
+export * from './phone-security.service';
