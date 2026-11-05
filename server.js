@@ -18,6 +18,7 @@ const rateLimit = require('express-rate-limit');
 const { Server: SocketIOServer } = require('socket.io');
 const { Worker } = require('node:worker_threads');
 const { createAuthorizedUserMiddleware } = require('./backend/middleware/authorized-user.middleware');
+const { createPhoneAuditMiddleware, PhoneAccessAuditLogger, AUDIT_TABLE_MIGRATION } = require('./backend/dist/middleware/phone-audit.middleware');
 const { registerAuthController } = require('./backend/controllers/auth.controller');
 const fcmSender = require('./backend/services/fcm-sender');
 const { createFlutterPushService } = require('./backend/services/flutter-push-service');
@@ -48,7 +49,8 @@ const {
     extractInforuStatusDescription: extractInforuStatusDescriptionValue,
     normalizeIsraeliPhoneNumberToLocal,
     toIsraeliInternationalPhoneDigits,
-    maskPhoneForLogs
+    maskPhoneForLogs,
+    PhoneSecurityService
 } = require('./backend/dist/services');
 
 const fetch = (...args) => {
@@ -476,6 +478,10 @@ app.use(['/uploads', '/notify/uploads'], (req, res, next) => {
 // [FIX] INCREASE LIMIT TO 50MB (Default is only 100kb)
 app.use(bodyParser.json({ limit: '350mb' }));
 app.use(bodyParser.urlencoded({ limit: '350mb', extended: true }));
+
+// ── Phone Number Access Audit Middleware ──
+PhoneAccessAuditLogger.initialize(mysqlLogsService.pool);
+app.use(createPhoneAuditMiddleware());
 
 if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir);
