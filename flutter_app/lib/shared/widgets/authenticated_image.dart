@@ -1,15 +1,19 @@
 /// Shared authenticated image widgets.
 ///
-/// On **mobile (Android/iOS)** [Image.network] / [NetworkImage] do not send
-/// session cookies, so those widgets use the app's Dio [HttpClient] to fetch
-/// bytes and render via [Image.memory].
+/// On **all platforms** (web, Android, iOS) this uses the app's Dio [HttpClient]
+/// to fetch image bytes and render via [Image.memory]. This ensures that session
+/// cookies are automatically included in requests.
 ///
-/// On **web** the browser automatically attaches cookies to every request,
-/// including `<img>` tag loads. Using Dio (XHR) instead would trigger the
-/// browser's CORS policy when the Flutter app origin differs from the API
-/// origin (for example, a frontend host vs `https://tzmc.app/notify`).
-/// So on web we simply delegate to [Image.network] / [NetworkImage] and let
-/// the browser handle cookie forwarding natively.
+/// **Why Dio on all platforms:**
+/// - On **mobile (Android/iOS)** [Image.network] does not send session cookies
+/// - On **web** [Image.network] uses `<img>` tags which do NOT send cookies by
+///   default due to CORS restrictions (requires `crossOrigin='use-credentials'`
+///   to be set, which Flutter doesn't support for Image.network)
+///
+/// By using Dio consistently on all platforms, we:
+/// 1. Automatically include session cookies in image requests
+/// 2. Support authenticated image endpoints
+/// 3. Provide consistent behavior across web, iOS, and Android
 library;
 
 import 'dart:io' show File, Platform;
@@ -157,8 +161,9 @@ Future<bool> openAuthenticatedFileExternally(BuildContext context, String url) a
 
 /// Fetches an image from an authenticated endpoint and renders it.
 ///
-/// On web, uses [Image.network] (browser handles cookies natively, avoids
-/// CORS issues from XHR). On mobile, uses Dio to include the session cookie.
+/// Uses Dio on all platforms (web, iOS, Android) to include session cookies
+/// automatically in the request. This ensures authenticated endpoints work
+/// correctly across all platforms.
 class AuthenticatedNetworkImage extends ConsumerStatefulWidget {
   final String url;
   final String? localFilePath;
@@ -191,13 +196,13 @@ class _AuthenticatedNetworkImageState
   @override
   void initState() {
     super.initState();
-    if (!kIsWeb) _loadViaDio();
+    _loadViaDio();
   }
 
   @override
   void didUpdateWidget(AuthenticatedNetworkImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!kIsWeb && oldWidget.url != widget.url) {
+    if (oldWidget.url != widget.url) {
       setState(() {
         _bytes = null;
         _loading = true;
@@ -254,25 +259,9 @@ class _AuthenticatedNetworkImageState
       );
     }
 
-    // On web: delegate to Image.network — the browser sends cookies and
-    // renders the image without triggering CORS for simple img requests.
-    if (kIsWeb) {
-      return Image.network(
-        resolveToAbsoluteUrl(widget.url),
-        width: w,
-        height: h,
-        fit: widget.fit,
-        cacheWidth: cacheWidth,
-        errorBuilder: (_, __, ___) => Container(
-          width: w,
-          height: h,
-          color: Colors.grey[300],
-          child: const Icon(Icons.broken_image, size: 48),
-        ),
-      );
-    }
-
-    // Mobile: render bytes fetched via Dio.
+    // On all platforms: render bytes fetched via Dio (includes cookies).
+    // Note: Image.network on web does NOT send cookies by default, so we must
+    // use Dio for authenticated endpoints to include session cookies.
     if (_loading) {
       return Container(
         width: w,
@@ -305,12 +294,12 @@ class _AuthenticatedNetworkImageState
   }
 }
 
-/// A [CircleAvatar]-like widget that loads an image via the appropriate
-/// strategy for the current platform. Falls back to [fallback] when [url]
-/// is null/empty or the request fails.
+/// A [CircleAvatar]-like widget that loads an image via Dio on all platforms
+/// (web, iOS, Android). Falls back to [fallback] when [url] is null/empty or
+/// the request fails.
 ///
-/// Web: uses [NetworkImage] (browser handles cookies, no CORS issues).
-/// Mobile: uses Dio to include the session cookie.
+/// Uses Dio to ensure session cookies are included in authenticated image
+/// requests. This provides consistent behavior across all platforms.
 class AuthenticatedCircleAvatar extends ConsumerStatefulWidget {
   final String? url;
   final double radius;
@@ -338,7 +327,7 @@ class _AuthenticatedCircleAvatarState
   void initState() {
     super.initState();
     final url = widget.url?.trim();
-    if (!kIsWeb && url != null && url.isNotEmpty) {
+    if (url != null && url.isNotEmpty) {
       _loadViaDio(url);
     }
   }
@@ -346,7 +335,7 @@ class _AuthenticatedCircleAvatarState
   @override
   void didUpdateWidget(AuthenticatedCircleAvatar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!kIsWeb && oldWidget.url != widget.url) {
+    if (oldWidget.url != widget.url) {
       setState(() {
         _bytes = null;
         _error = false;
@@ -403,15 +392,35 @@ class _AuthenticatedCircleAvatarState
       );
     }
 
-    // On web: use CircleAvatar with NetworkImage — browser sends cookies
-    // and avoids CORS issues from XHR.
+    // On web: render bytes fetched via Dio (same as mobile, to include cookies).
+    // Note: Image.network on web does NOT send cookies by default, so we must
+    // use Dio for authenticated endpoints.
     if (kIsWeb) {
+      if (_loading) {
+        return SizedBox(
+          width: diameter,
+          height: diameter,
+          child: Container(
+            color: Colors.grey[200],
+            child: const Center(
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        );
+      }
+      if (_error || _bytes == null) {
+        return SizedBox(
+          width: diameter,
+          height: diameter,
+          child: widget.fallback,
+        );
+      }
       return SizedBox(
         width: diameter,
         height: diameter,
         child: ClipOval(
-          child: Image.network(
-            resolveToAbsoluteUrl(trimmedUrl),
+          child: Image.memory(
+            _bytes!,
             width: diameter,
             height: diameter,
             fit: BoxFit.cover,
