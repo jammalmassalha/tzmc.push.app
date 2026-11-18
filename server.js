@@ -9617,6 +9617,12 @@ app.use('/notify', express.static(flutterWebDir, {
     redirect: false
 }));
 
+// Debug logging middleware for /notify/* requests
+app.use('/notify', (req, res, next) => {
+    console.log(`[NOTIFY REQUEST] ${req.method} ${req.path} | Query:`, Object.keys(req.query).length > 0 ? req.query : 'none');
+    next();
+});
+
 // API route prefixes that should NOT be served as Flutter SPA
 const API_ROUTE_PATTERNS = [
     /^\/notify\/shuttle\//,
@@ -9634,11 +9640,17 @@ const API_ROUTE_PATTERNS = [
 app.get('/notify/*splat', (req, res, next) => {
     // Skip if this looks like an API request
     const path = req.path;
-    if (API_ROUTE_PATTERNS.some(pattern => pattern.test(path))) {
+    const isApiRoute = API_ROUTE_PATTERNS.some(pattern => pattern.test(path));
+    
+    console.log(`[SPA FALLBACK] ${req.method} ${path} | isAPI=${isApiRoute}`);
+    
+    if (isApiRoute) {
+        console.log(`[SPA FALLBACK] ✅ Skipping SPA for API route: ${path}`);
         return next();
     }
     
     // Apply rate limiting and serve SPA
+    console.log(`[SPA FALLBACK] 📱 Serving SPA for: ${path}`);
     return flutterSpaLimiter(req, res, () => {
         const indexPath = path.join(flutterWebDir, 'index.html');
         res.sendFile(indexPath);
