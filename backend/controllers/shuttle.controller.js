@@ -203,15 +203,7 @@ function registerShuttleController(app, deps = {}) {
                 });
             }
             try {
-                // Always fetch the full employee list for authorization checks
-                // The 'user' parameter is passed but NOT used here - it's just for auth headers
-                const remoteUrl = buildShuttleUserOrdersUrl({ emp: '1', _ts: Date.now() });
-                
-                console.log('[SHUTTLE EMPLOYEES] ✓ Fetching full employee list');
-                console.log('[SHUTTLE EMPLOYEES] Remote URL (full):', remoteUrl);
-                console.log('[SHUTTLE EMPLOYEES] Remote URL (first 120 chars):', remoteUrl.substring(0, 120) + '...');
-                console.log('[SHUTTLE EMPLOYEES] For authorization validation');
-                
+                console.log('[SHUTTLE EMPLOYEES] ✓ Fetching employee data...');
                 const response = await fetchWithRetry(
                     remoteUrl,
                     {},
@@ -220,50 +212,16 @@ function registerShuttleController(app, deps = {}) {
                 console.log('[SHUTTLE EMPLOYEES] Response status:', response.status);
                 if (!response.ok) {
                     console.error('[SHUTTLE EMPLOYEES] ❌ Response not OK:', response.status);
-                    console.error('[SHUTTLE EMPLOYEES] ❌ Remote URL was:', remoteUrl);
                     return res.status(response.status).json({ 
                         result: 'error', 
                         data: [],
                         message: `Remote API returned ${response.status}`,
-                        debug: { 
-                            remoteStatus: response.status,
-                            remoteUrl: remoteUrl.substring(0, 80) + '...',
-                            hint: 'Check if SHUTTLE_USER_ORDERS_URL is correct or if Google Apps Script is deployed'
-                        }
+                        debug: { remoteStatus: response.status }
                     });
                 }
                 const body = await response.text();
-                console.log('[SHUTTLE EMPLOYEES] ✓ Success, body length:', body.length);
-                console.log('[SHUTTLE EMPLOYEES] Raw response body (first 500 chars):', body.substring(0, 500));
-                
-                // Parse response - could be array of strings (employee list) or object (user orders)
-                try {
-                    const parsed = JSON.parse(body);
-                    console.log('[SHUTTLE EMPLOYEES] Parsed JSON type:', Array.isArray(parsed) ? 'Array' : typeof parsed);
-                    console.log('[SHUTTLE EMPLOYEES] Parsed length:', Array.isArray(parsed) ? parsed.length : 'N/A');
-                    if (Array.isArray(parsed)) {
-                        console.log('[SHUTTLE EMPLOYEES] ✅ Array response with', parsed.length, 'items');
-                        console.log('[SHUTTLE EMPLOYEES] First 3 items:', parsed.slice(0, 3));
-                        return res.json({ result: 'success', data: parsed });
-                    } else if (parsed && typeof parsed === 'object') {
-                        // If it's an object (like orders response), return as-is
-                        console.log('[SHUTTLE EMPLOYEES] ⚠️ Object response with keys:', Object.keys(parsed).join(', '));
-                        return res.json(parsed);
-                    } else {
-                        console.log('[SHUTTLE EMPLOYEES] ❌ Response is neither array nor object (type:', typeof parsed, 'value:', parsed, ')');
-                        return res.json({ result: 'success', data: [], parsed: parsed });
-                    }
-                } catch (parseError) {
-                    console.error('[SHUTTLE EMPLOYEES] ❌ JSON parse error:', parseError.message);
-                    console.log('[SHUTTLE EMPLOYEES] Attempting fallback parse on body of length:', body.length);
-                    const fallbackData = parseJsonStringArray(body);
-                    console.log('[SHUTTLE EMPLOYEES] ⚠️ Fallback parse returned', fallbackData.length, 'items');
-                    if (fallbackData.length === 0) {
-                        console.warn('[SHUTTLE EMPLOYEES] ⚠️ EMPTY FALLBACK DATA - Google Apps Script might be returning empty or malformed response');
-                        console.warn('[SHUTTLE EMPLOYEES] Raw body for debugging:', body);
-                    }
-                    return res.json({ result: 'success', data: fallbackData, body: body });
-                }
+                console.log('[SHUTTLE EMPLOYEES] ✓ Success, parsed data');
+                return res.json({ result: 'success', data: parseJsonStringArray(body) });
             } catch (error) {
                 const message = error && error.message ? error.message : 'Failed to load shuttle employees';
                 console.error('[SHUTTLE EMPLOYEES] ❌ Error:', message, error);
