@@ -203,7 +203,8 @@ function registerShuttleController(app, deps = {}) {
                 });
             }
             try {
-                console.log('[SHUTTLE EMPLOYEES] ✓ Fetching employee data...');
+                const remoteUrl = buildShuttleUserOrdersUrl({ emp: 'test', _ts: Date.now() });
+                console.log('[SHUTTLE EMPLOYEES] ✓ Fetching from:', remoteUrl);
                 const response = await fetchWithRetry(
                     remoteUrl,
                     {},
@@ -212,11 +213,16 @@ function registerShuttleController(app, deps = {}) {
                 console.log('[SHUTTLE EMPLOYEES] Response status:', response.status);
                 if (!response.ok) {
                     console.error('[SHUTTLE EMPLOYEES] ❌ Response not OK:', response.status);
+                    console.error('[SHUTTLE EMPLOYEES] ❌ Remote URL was:', remoteUrl);
                     return res.status(response.status).json({ 
                         result: 'error', 
                         data: [],
                         message: `Remote API returned ${response.status}`,
-                        debug: { remoteStatus: response.status }
+                        debug: { 
+                            remoteStatus: response.status,
+                            remoteUrl: remoteUrl.substring(0, 80) + '...',
+                            hint: 'Check if SHUTTLE_USER_ORDERS_URL is correct or if Google Apps Script is deployed'
+                        }
                     });
                 }
                 const body = await response.text();
