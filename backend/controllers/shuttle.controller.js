@@ -342,6 +342,51 @@ function registerShuttleController(app, deps = {}) {
                 return res.status(400).json({ result: 'error', message: 'Shuttle payload is missing required fields' });
             }
 
+            // ✅ AUTHORIZATION CHECK: Verify employee is allowed to order
+            // Fetch the list of valid employees and check if the requesting user is in that list
+            console.log('[ShuttleOrders] Validating employee authorization:', employee);
+            try {
+                const employeeListUrl = buildShuttleUserOrdersUrl({ emp: '1', _ts: Date.now() });
+                const employeeListResponse = await fetchWithRetry(
+                    employeeListUrl,
+                    {},
+                    { timeoutMs: 10000, retries: 1, backoffMs: 500 }
+                );
+                if (!employeeListResponse.ok) {
+                    console.warn('[ShuttleOrders] Failed to fetch employee list for validation:', employeeListResponse.status);
+                    // Don't block the request if we can't validate, let Google Apps Script handle it
+                } else {
+                    const employeeListBody = String(await employeeListResponse.text() || '');
+                    try {
+                        const employeeList = JSON.parse(employeeListBody);
+                        if (Array.isArray(employeeList) && employeeList.length > 0) {
+                            // Check if employee is in the valid list
+                            const employeePhone = employee.replace(/\D/g, ''); // Extract digits
+                            const isAuthorized = employeeList.some(entry => {
+                                const entryStr = String(entry || '').trim();
+                                const entryPhone = entryStr.replace(/\D/g, '');
+                                return entryPhone && entryPhone === employeePhone;
+                            });
+                            
+                            if (!isAuthorized) {
+                                console.warn('[ShuttleOrders] ❌ UNAUTHORIZED: Employee not in valid list:', employee);
+                                return res.status(403).json({
+                                    result: 'error',
+                                    message: 'המשתמש לא מורשה להזמין הסעה (Employee not authorized to order transportation)'
+                                });
+                            }
+                            console.log('[ShuttleOrders] ✅ Authorized employee:', employee);
+                        }
+                    } catch (parseError) {
+                        console.warn('[ShuttleOrders] Could not parse employee list:', parseError.message);
+                        // Continue anyway, let Google Apps Script validate
+                    }
+                }
+            } catch (authError) {
+                console.warn('[ShuttleOrders] Authorization check failed (non-blocking):', authError.message);
+                // Don't block - let Google Apps Script be the final authority
+            }
+
             // Try to save to database if pool is available
             // This implements the Transactional Outbox Pattern:
             // 1. Save to database immediately
