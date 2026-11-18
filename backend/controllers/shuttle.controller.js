@@ -203,8 +203,19 @@ function registerShuttleController(app, deps = {}) {
                 });
             }
             try {
-                const remoteUrl = buildShuttleUserOrdersUrl({ emp: 'test', _ts: Date.now() });
-                console.log('[SHUTTLE EMPLOYEES] ✓ Fetching from:', remoteUrl);
+                // Get the user from request (POST body or query param)
+                const user = (req && req.body && req.body.user) || (req && req.query && req.query.user) || '';
+                const remoteUrl = user 
+                    ? buildShuttleUserOrdersUrl({ 
+                        action: 'get_user_orders', 
+                        user,
+                        _ts: Date.now() 
+                    })
+                    : buildShuttleUserOrdersUrl({ emp: '1', _ts: Date.now() });
+                
+                console.log('[SHUTTLE EMPLOYEES] ✓ Fetching from:', remoteUrl.substring(0, 80) + '...');
+                console.log('[SHUTTLE EMPLOYEES] User:', user || 'all (listing)');
+                
                 const response = await fetchWithRetry(
                     remoteUrl,
                     {},
@@ -226,8 +237,23 @@ function registerShuttleController(app, deps = {}) {
                     });
                 }
                 const body = await response.text();
-                console.log('[SHUTTLE EMPLOYEES] ✓ Success, parsed data');
-                return res.json({ result: 'success', data: parseJsonStringArray(body) });
+                console.log('[SHUTTLE EMPLOYEES] ✓ Success, body length:', body.length);
+                
+                // Parse response - could be array of strings (employee list) or object (user orders)
+                try {
+                    const parsed = JSON.parse(body);
+                    if (Array.isArray(parsed)) {
+                        return res.json({ result: 'success', data: parsed });
+                    } else if (parsed && typeof parsed === 'object') {
+                        // If it's an object (like orders response), return as-is
+                        return res.json(parsed);
+                    } else {
+                        return res.json({ result: 'success', data: [] });
+                    }
+                } catch (parseError) {
+                    console.error('[SHUTTLE EMPLOYEES] JSON parse error:', parseError.message);
+                    return res.json({ result: 'success', data: parseJsonStringArray(body) });
+                }
             } catch (error) {
                 const message = error && error.message ? error.message : 'Failed to load shuttle employees';
                 console.error('[SHUTTLE EMPLOYEES] ❌ Error:', message, error);
