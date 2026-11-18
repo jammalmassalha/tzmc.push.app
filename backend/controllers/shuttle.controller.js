@@ -163,6 +163,13 @@ function registerShuttleController(app, deps = {}) {
         dbPool
     } = deps;
 
+    // Log if shuttle is configured
+    if (!SHUTTLE_USER_ORDERS_URL) {
+        console.warn('[SHUTTLE] WARNING: SHUTTLE_USER_ORDERS_URL not configured. Shuttle endpoints will return 503.');
+    } else {
+        console.log('[SHUTTLE] ✓ Shuttle endpoints configured:', SHUTTLE_USER_ORDERS_URL);
+    }
+
     const requireAuthorizedUserForOperations = typeof requireAuthorizedUser === 'function'
         ? requireAuthorizedUser({
             required: true,
@@ -505,6 +512,17 @@ function registerShuttleController(app, deps = {}) {
                 console.error('[SHUTTLE REMINDER] Manual run failed:', error && error.message ? error.message : error);
             });
     });
+
+    // Log route registration
+    console.log('[SHUTTLE] Routes registered:');
+    console.log('[SHUTTLE]  - GET/POST /shuttle/employees');
+    console.log('[SHUTTLE]  - GET/POST /notify/shuttle/employees');
+    console.log('[SHUTTLE]  - GET/POST /shuttle/stations');
+    console.log('[SHUTTLE]  - GET/POST /notify/shuttle/stations');
+    console.log('[SHUTTLE]  - GET/POST /shuttle/user-orders');
+    console.log('[SHUTTLE]  - GET/POST /notify/shuttle/user-orders');
+    console.log('[SHUTTLE]  - POST /shuttle/orders');
+    console.log('[SHUTTLE]  - POST /notify/shuttle/orders');
 }
 
 module.exports = {
