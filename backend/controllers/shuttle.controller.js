@@ -187,24 +187,50 @@ function registerShuttleController(app, deps = {}) {
         app,
         ['/shuttle/employees', '/notify/shuttle/employees'],
         requireAuthorizedUserForOperations,
-        async (_req, res) => {
+        async (req, res) => {
+            console.log('[SHUTTLE EMPLOYEES] Route handler called');
+            console.log('[SHUTTLE EMPLOYEES] Method:', req.method);
+            console.log('[SHUTTLE EMPLOYEES] Path:', req.path);
+            console.log('[SHUTTLE EMPLOYEES] SHUTTLE_USER_ORDERS_URL:', SHUTTLE_USER_ORDERS_URL ? '✓ Set' : '❌ Not set');
+            
             if (!SHUTTLE_USER_ORDERS_URL || typeof buildShuttleUserOrdersUrl !== 'function') {
-                return res.status(503).json({ result: 'error', data: [], message: 'Shuttle endpoint is not configured' });
+                console.error('[SHUTTLE EMPLOYEES] ❌ Endpoint not configured');
+                return res.status(503).json({ 
+                    result: 'error', 
+                    data: [], 
+                    message: 'Shuttle endpoint is not configured',
+                    debug: { SHUTTLE_USER_ORDERS_URL_set: !!SHUTTLE_USER_ORDERS_URL }
+                });
             }
             try {
+                console.log('[SHUTTLE EMPLOYEES] ✓ Fetching employee data...');
                 const response = await fetchWithRetry(
                     buildShuttleUserOrdersUrl({ emp: 'test', _ts: Date.now() }),
                     {},
                     { timeoutMs: 15000, retries: 1, backoffMs: 700 }
                 );
+                console.log('[SHUTTLE EMPLOYEES] Response status:', response.status);
                 if (!response.ok) {
-                    return res.status(response.status).json({ result: 'error', data: [] });
+                    console.error('[SHUTTLE EMPLOYEES] ❌ Response not OK:', response.status);
+                    return res.status(response.status).json({ 
+                        result: 'error', 
+                        data: [],
+                        message: `Remote API returned ${response.status}`,
+                        debug: { remoteStatus: response.status }
+                    });
                 }
                 const body = await response.text();
+                console.log('[SHUTTLE EMPLOYEES] ✓ Success, parsed data');
                 return res.json({ result: 'success', data: parseJsonStringArray(body) });
             } catch (error) {
                 const message = error && error.message ? error.message : 'Failed to load shuttle employees';
-                return res.status(502).json({ result: 'error', data: [], message });
+                console.error('[SHUTTLE EMPLOYEES] ❌ Error:', message, error);
+                return res.status(502).json({ 
+                    result: 'error', 
+                    data: [], 
+                    message,
+                    debug: { errorMessage: message, errorType: error?.constructor?.name }
+                });
             }
         }
     );
