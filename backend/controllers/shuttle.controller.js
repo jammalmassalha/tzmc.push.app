@@ -387,6 +387,34 @@ function registerShuttleController(app, deps = {}) {
                 // Don't block - let Google Apps Script be the final authority
             }
 
+            // Try to save to database if pool is available
+            // This implements the Transactional Outbox Pattern:
+            // 1. Save to database immediately
+            // 2. Return success to user immediately (no waiting for Google Sheets)
+            // 3. Background worker syncs to Google Sheets asynchronously
+            let orderId = null;
+            if (dbPool) {
+                try {
+                    const { saveShuttleOperationsOrder } = require('../services/shuttle-operations-orders.service');
+                    orderId = await saveShuttleOperationsOrder(dbPool, {
+                        employee,
+                        date,
+                        dateAlt,
+                        shift,
+                        station,
+                        status,
+                        userId: user || null
+                    });
+                    console.log(`[ShuttleOrders] Saved order #${orderId} to database (${employee}) for background sync`);
+                } catch (dbError) {
+                    console.error('[ShuttleOrders] Failed to save to database:', dbError.message);
+                    // Don't fail the request, continue with synchronous sync as fallback
+                }
+            } catch (authError) {
+                console.warn('[ShuttleOrders] Authorization check failed (non-blocking):', authError.message);
+                // Don't block - let Google Apps Script be the final authority
+            }
+
             // ✅ SUBMIT IMMEDIATELY TO GOOGLE SHEETS (Synchronous)
             // No background sync - order goes directly to Google Sheets now!
             console.log('[ShuttleOrders] Submitting directly to Google Sheets:', employee);
