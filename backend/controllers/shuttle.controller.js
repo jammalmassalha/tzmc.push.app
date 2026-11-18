@@ -203,18 +203,12 @@ function registerShuttleController(app, deps = {}) {
                 });
             }
             try {
-                // Get the user from request (POST body or query param)
-                const user = (req && req.body && req.body.user) || (req && req.query && req.query.user) || '';
-                const remoteUrl = user 
-                    ? buildShuttleUserOrdersUrl({ 
-                        action: 'get_user_orders', 
-                        user,
-                        _ts: Date.now() 
-                    })
-                    : buildShuttleUserOrdersUrl({ emp: '1', _ts: Date.now() });
+                // Always fetch the full employee list for authorization checks
+                // The 'user' parameter is passed but NOT used here - it's just for auth headers
+                const remoteUrl = buildShuttleUserOrdersUrl({ emp: '1', _ts: Date.now() });
                 
-                console.log('[SHUTTLE EMPLOYEES] ✓ Fetching from:', remoteUrl.substring(0, 80) + '...');
-                console.log('[SHUTTLE EMPLOYEES] User:', user || 'all (listing)');
+                console.log('[SHUTTLE EMPLOYEES] ✓ Fetching full employee list from:', remoteUrl.substring(0, 80) + '...');
+                console.log('[SHUTTLE EMPLOYEES] For authorization validation');
                 
                 const response = await fetchWithRetry(
                     remoteUrl,
