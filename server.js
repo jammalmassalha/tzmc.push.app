@@ -9403,9 +9403,33 @@ app.use('/notify', express.static(flutterWebDir, {
     fallthrough: true,
     redirect: false
 }));
-app.get('/notify/*splat', flutterSpaLimiter, (_req, res) => {
-    const indexPath = path.join(flutterWebDir, 'index.html');
-    res.sendFile(indexPath);
+
+// API route prefixes that should NOT be served as Flutter SPA
+const API_ROUTE_PATTERNS = [
+    /^\/notify\/shuttle\//,
+    /^\/notify\/shuttle-reminders\//,
+    /^\/notify\/api\//,
+    /^\/notify\/auth\//,
+    /^\/notify\/uploads\//,
+    /^\/notify\/chat\//,
+    /^\/notify\/session\//,
+    /^\/notify\/subscribe\//,
+    /^\/notify\/profile\//,
+];
+
+// Flutter SPA fallback: serve index.html for unmatched routes, BUT skip API paths
+app.get('/notify/*splat', (req, res, next) => {
+    // Skip if this looks like an API request
+    const path = req.path;
+    if (API_ROUTE_PATTERNS.some(pattern => pattern.test(path))) {
+        return next();
+    }
+    
+    // Apply rate limiting and serve SPA
+    return flutterSpaLimiter(req, res, () => {
+        const indexPath = path.join(flutterWebDir, 'index.html');
+        res.sendFile(indexPath);
+    });
 });
 
 httpServer.listen(PORT, () => {
