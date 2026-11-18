@@ -1243,6 +1243,35 @@ const MOBILE_REREGISTER_SEND_CONCURRENCY = 20;
 const MOBILE_REREGISTER_MAX_TRACKED_CAMPAIGNS = 20;
 const SHUTTLE_CHAT_NAME = 'הזמנת הסעה';
 const SHUTTLE_USER_ORDERS_URL = sheetIntegrationService.shuttleUserOrdersUrl;
+
+// Startup diagnostics for SHUTTLE_USER_ORDERS_URL
+(function() {
+    if (!SHUTTLE_USER_ORDERS_URL || !String(SHUTTLE_USER_ORDERS_URL).trim()) {
+        console.error('\n' + '='.repeat(80));
+        console.error('⚠️  CRITICAL CONFIGURATION ISSUE ⚠️');
+        console.error('='.repeat(80));
+        console.error('SHUTTLE_USER_ORDERS_URL is NOT configured!');
+        console.error('\nWithout this, shuttle endpoints will return 404 errors:');
+        console.error('  - /shuttle/employees');
+        console.error('  - /shuttle/stations');
+        console.error('  - /shuttle/orders/*');
+        console.error('  - /notify/shuttle/* (all shuttle-related endpoints)');
+        console.error('\n📋 TO FIX:');
+        console.error('  1. Set SHUTTLE_USER_ORDERS_URL in your .env file:');
+        console.error('     SHUTTLE_USER_ORDERS_URL=https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec');
+        console.error('\n  2. Get YOUR_SCRIPT_ID from Google Apps Script:');
+        console.error('     - Go to: https://script.google.com/');
+        console.error('     - Find your project (search for "shuttel" or "shuttle")');
+        console.error('     - Click "Deploy" > Select a deployment');
+        console.error('     - Copy the deployment URL');
+        console.error('\n  3. Restart the server after updating .env');
+        console.error('='.repeat(80) + '\n');
+    } else {
+        const truncatedUrl = String(SHUTTLE_USER_ORDERS_URL).substring(0, 60) + '...';
+        console.log(`✅ SHUTTLE_USER_ORDERS_URL configured: ${truncatedUrl}`);
+    }
+})();
+
 const SHUTTLE_REMINDER_ENABLED = false; String(process.env.SHUTTLE_REMINDER_ENABLED || 'true').trim().toLowerCase() !== 'false';
 const SHUTTLE_REMINDER_INTERVAL_MS = Math.max(
     15 * 1000,
@@ -8028,6 +8057,30 @@ registerShuttleController(app, {
 if (mysqlLogsService && mysqlLogsService.pool) {
     registerShuttleBookingRoutes(app, mysqlLogsService.pool);
 }
+
+// Add shuttle configuration status endpoint for diagnostics
+registerReadRoute(
+    app,
+    ['/shuttle/config/status', '/notify/shuttle/config/status'],
+    (req, res) => {
+        const isConfigured = !!(SHUTTLE_USER_ORDERS_URL && String(SHUTTLE_USER_ORDERS_URL).trim());
+        const truncatedUrl = isConfigured ? String(SHUTTLE_USER_ORDERS_URL).substring(0, 60) + '...' : null;
+        
+        return res.json({
+            result: isConfigured ? 'success' : 'error',
+            message: isConfigured 
+                ? 'Shuttle service is configured'
+                : 'Shuttle service is NOT configured - set SHUTTLE_USER_ORDERS_URL in .env',
+            shuttleConfigured: isConfigured,
+            shuttleUrl: truncatedUrl,
+            shuttleUrlFull: SHUTTLE_USER_ORDERS_URL || null,
+            reminderEnabled: SHUTTLE_REMINDER_ENABLED,
+            hint: !isConfigured 
+                ? 'Go to https://script.google.com/ and deploy the shuttle script, then add SHUTTLE_USER_ORDERS_URL to .env'
+                : null
+        });
+    }
+);
 
 registerHelpdeskController(app, {
     requireAuthorizedUser,
