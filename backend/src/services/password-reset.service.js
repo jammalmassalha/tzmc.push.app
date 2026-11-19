@@ -183,16 +183,51 @@ class PasswordResetService {
         const sql = `
             UPDATE password_reset_requests 
             SET new_password_encrypted = ?,
-                status = 'COMPLETED'
+                status = 'COMPLETED',
+                password_set_at = NOW()
             WHERE id = ?
         `;
         
         const connection = await this.pool.getConnection();
         try {
-            await connection.execute(sql, [encryptedPassword, requestId]);
-            await this.logAudit(connection, requestId, 'store_password', 'VERIFIED', 'COMPLETED', {
+            console.log('[PASSWORD-RESET] storeEncryptedPassword START:', {
+                requestId,
+                passwordLength: newPassword.length,
+                encryptedLength: encryptedPassword.length
+            });
+
+            const result = await connection.execute(sql, [encryptedPassword, requestId]);
+            
+            console.log('[PASSWORD-RESET] storeEncryptedPassword RESULT:', {
+                requestId,
+                affectedRows: result[0].affectedRows,
+                changedRows: result[0].changedRows
+            });
+
+            if (result[0].affectedRows === 0) {
+                console.error('[PASSWORD-RESET] storeEncryptedPassword NO ROWS AFFECTED:', {
+                    requestId,
+                    sql,
+                    params: [encryptedPassword.substring(0, 20) + '...', requestId]
+                });
+                throw new Error(`No request found with ID ${requestId}`);
+            }
+
+            await this.logAudit(connection, requestId, 'store_encrypted_password', 'VERIFIED', 'COMPLETED', {
                 message: 'Password encrypted and stored'
             });
+
+            console.log('[PASSWORD-RESET] storeEncryptedPassword SUCCESS:', {
+                requestId,
+                status: 'COMPLETED'
+            });
+        } catch (err) {
+            console.error('[PASSWORD-RESET] storeEncryptedPassword ERROR:', {
+                requestId,
+                error: err.message,
+                stack: err.stack
+            });
+            throw err;
         } finally {
             connection.release();
         }

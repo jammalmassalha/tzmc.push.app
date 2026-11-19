@@ -8856,6 +8856,7 @@ app.post(
             const password = String((req.body && req.body.password) || '').trim();
             const requestId = req.body && req.body.requestId;
             
+            console.log('[RESET-PASSWORD/SUBMIT] ===== NEW REQUEST =====');
             console.log('[RESET-PASSWORD/SUBMIT] Received request:', {
                 user,
                 passwordLength: password.length,
@@ -8871,17 +8872,23 @@ app.post(
 
             // Get or create reset request
             // First try to find an active request (SUBMIT_PASSWORD or VERIFY_YEAR)
+            console.log('[RESET-PASSWORD/SUBMIT] Looking for SUBMIT_PASSWORD request for user:', user);
             let request = await passwordResetService.getActiveRequest(user, 'SUBMIT_PASSWORD');
+            
             if (!request) {
                 // Also check for VERIFY_YEAR requests - user might be completing the flow
+                console.log('[RESET-PASSWORD/SUBMIT] SUBMIT_PASSWORD not found, looking for VERIFY_YEAR request for user:', user);
                 request = await passwordResetService.getActiveRequest(user, 'VERIFY_YEAR');
             }
+            
             if (!request && requestId) {
                 // If requestId provided, use it
+                console.log('[RESET-PASSWORD/SUBMIT] Neither request type found, trying requestId:', requestId);
                 request = await passwordResetService.getRequest(requestId);
             }
 
             if (!request) {
+                console.warn('[RESET-PASSWORD/SUBMIT] No existing request found, creating new SUBMIT_PASSWORD request for user:', user);
                 // Create new request (allow submit without verify for direct password change)
                 const newRequestId = await passwordResetService.createRequest(user, 'SUBMIT_PASSWORD', {
                     ipAddress: req.ip || req.connection.remoteAddress,
@@ -8896,16 +8903,19 @@ app.post(
             console.log('[RESET-PASSWORD/SUBMIT] Found/created request:', {
                 requestId: request.id,
                 requestType: request.request_type,
-                currentStatus: request.status
+                currentStatus: request.status,
+                userId: request.user_id
             });
 
             // Store encrypted password in database
+            console.log('[RESET-PASSWORD/SUBMIT] Storing encrypted password for request:', request.id);
             await passwordResetService.storeEncryptedPassword(request.id, password);
 
             console.log('[RESET-PASSWORD/SUBMIT] Password stored for request:', request.id);
 
             // Set windows_update_status to PENDING so AD server can pick it up
             // Don't mark as SUCCESS until AD server actually processes the request
+            console.log('[RESET-PASSWORD/SUBMIT] Updating windows_update_status to PENDING for request:', request.id);
             await passwordResetService.updateWindowsStatus(request.id, 'PENDING', 'Password encrypted and stored - waiting for AD server');
 
             console.log('[RESET-PASSWORD/SUBMIT] Status updated to PENDING for request:', request.id);
@@ -8917,6 +8927,7 @@ app.post(
                 databaseId: request.id
             });
         } catch (e) {
+            console.error('[RESET-PASSWORD/SUBMIT] ===== ERROR =====');
             console.error('[RESET-PASSWORD/SUBMIT] ERROR:', {
                 message: e.message,
                 stack: e.stack,
