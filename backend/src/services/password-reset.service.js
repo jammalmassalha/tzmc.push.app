@@ -1,0 +1,400 @@
+/**
+ * Password Reset Service
+ * Handles password reset requests with encryption and database persistence
+ * Replaces Google Sheets integration with MySQL database
+ */
+
+const crypto = require('crypto');
+
+class PasswordResetService {
+    /**
+     * @param {Object} pool - MySQL connection pool
+     * @param {string} encryptionKey - 32-byte encryption key (use env variable)
+     */
+    constructor(pool, encryptionKey) {
+        this.pool = pool;
+        this.encryptionKey = Buffer.from(encryptionKey, 'hex');
+        
+        if (this.encryptionKey.length !== 32) {
+            throw new Error('Encryption key must be 32 bytes (use crypto.randomBytes(32).toString("hex"))');
+        }
+    }
+
+    /**
+     * Encrypt a password using AES-256-GCM
+     * @param {string} password - Password to encrypt
+     * @returns {string} Encrypted password with IV and auth tag in format: iv:authTag:encryptedData
+     */
+    encryptPassword(password) {
+        const iv = crypto.randomBytes(16);
+        const cipher = crypto.createCipheriv('aes-256-gcm', this.encryptionKey, iv);
+        
+        let encrypted = cipher.update(password, 'utf8', 'hex');
+        encrypted += cipher.final('hex');
+        
+        const authTag = cipher.getAuthTag();
+        
+        // Format: iv:authTag:encryptedData (all hex)
+        return `${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted}`;
+    }
+
+    /**
+     * Decrypt a password
+     * @param {string} encryptedPassword - Encrypted password in format: iv:authTag:encryptedData
+     * @returns {string} Decrypted password
+     */
+    decryptPassword(encryptedPassword) {
+        const parts = encryptedPassword.split(':');
+        if (parts.length !== 3) {
+            throw new Error('Invalid encrypted password format');
+        }
+
+        const iv = Buffer.from(parts[0], 'hex');
+        const authTag = Buffer.from(parts[1], 'hex');
+        const encrypted = parts[2];
+
+        const decipher = crypto.createDecipheriv('aes-256-gcm', this.encryptionKey, iv);
+        decipher.setAuthTag(authTag);
+
+        try {
+            let decrypted = decipher.update(encrypted, 'hex', 'utf8');
+            decrypted += decipher.final('utf8');
+            return decrypted;
+        } catch (error) {
+            throw new Error('Password decryption failed - possible tampering or wrong key');
+        }
+    }
+
+    /**
+     * Create a new password reset request
+     * @param {string} userId - User ID
+     * @param {string} requestType - Type of request: VERIFY_YEAR, SUBMIT_PASSWORD, BY_USERNAME
+     * @param {Object} options - Additional options
+     * @returns {Promise<number>} Request ID
+     */
+    async createRequest(userId, requestType, options = {}) {
+        const expiresAt = new Date(Date.now() + (24 * 60 * 60 * 1000)); // 24 hours
+        
+        const sql = `
+            INSERT INTO password_reset_requests 
+            (user_id, request_type, status, ip_address, user_agent, expires_at, attempt_count)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        `;
+        
+        const connection = await this.pool.getConnection();
+        try {
+            const [result] = await connection.execute(sql, [
+                userId,
+                requestType,
+                'PENDING',
+                options.ipAddress || null,
+                options.userAgent || null,
+                expiresAt,
+                1
+            ]);
+            
+            const requestId = result.insertId;
+            
+            // Audit log
+            await this.logAudit(connection, requestId, 'create_request', null, 'PENDING', {
+                requestType,
+                ...options
+            });
+            
+            return requestId;
+        } finally {
+            connection.release();
+        }
+    }
+
+    /**
+     * Store birth year verification
+     * @param {number} requestId - Request ID
+     * @param {string} birthYear - Birth year (4 digits)
+     * @returns {Promise<void>}
+     */
+    async storeBirthYear(requestId, birthYear) {
+        const sql = `
+            UPDATE password_reset_requests 
+            SET birth_year = ? 
+            WHERE id = ?
+        `;
+        
+        const connection = await this.pool.getConnection();
+        try {
+            await connection.execute(sql, [birthYear, requestId]);
+            await this.logAudit(connection, requestId, 'store_birth_year', 'PENDING', 'PENDING', {
+                birthYear
+            });
+        } finally {
+            connection.release();
+        }
+    }
+
+    /**
+     * Verify birth year matches stored value
+     * @param {number} requestId - Request ID
+     * @param {string} providedBirthYear - Birth year provided by user
+     * @param {string} actualBirthYear - Actual birth year from system
+     * @returns {Promise<boolean>} True if verified
+     */
+    async verifyBirthYear(requestId, providedBirthYear, actualBirthYear) {
+        const verified = providedBirthYear === actualBirthYear;
+        const statusBefore = 'PENDING';
+        const statusAfter = verified ? 'VERIFIED' : 'FAILED';
+        
+        const sql = `
+            UPDATE password_reset_requests 
+            SET birth_year_verified = ?, 
+                birth_year_verified_at = ?,
+                status = ?
+            WHERE id = ?
+        `;
+        
+        const connection = await this.pool.getConnection();
+        try {
+            await connection.execute(sql, [
+                verified ? 1 : 0,
+                new Date(),
+                statusAfter,
+                requestId
+            ]);
+            
+            await this.logAudit(connection, requestId, 'verify_birth_year', statusBefore, statusAfter, {
+                verified,
+                message: verified ? 'Birth year matched' : 'Birth year mismatch'
+            });
+            
+            return verified;
+        } finally {
+            connection.release();
+        }
+    }
+
+    /**
+     * Store encrypted password
+     * @param {number} requestId - Request ID
+     * @param {string} newPassword - New password (will be encrypted)
+     * @returns {Promise<void>}
+     */
+    async storeEncryptedPassword(requestId, newPassword) {
+        const encryptedPassword = this.encryptPassword(newPassword);
+        
+        const sql = `
+            UPDATE password_reset_requests 
+            SET new_password_encrypted = ?,
+                status = 'COMPLETED'
+            WHERE id = ?
+        `;
+        
+        const connection = await this.pool.getConnection();
+        try {
+            await connection.execute(sql, [encryptedPassword, requestId]);
+            await this.logAudit(connection, requestId, 'store_password', 'VERIFIED', 'COMPLETED', {
+                message: 'Password encrypted and stored'
+            });
+        } finally {
+            connection.release();
+        }
+    }
+
+    /**
+     * Update Windows password update status
+     * @param {number} requestId - Request ID
+     * @param {string} status - Status: PENDING, IN_PROGRESS, SUCCESS, FAILED
+     * @param {string} response - Response message from Windows
+     * @returns {Promise<void>}
+     */
+    async updateWindowsStatus(requestId, status, response = null) {
+        const sql = `
+            UPDATE password_reset_requests 
+            SET windows_update_status = ?,
+                windows_update_response = ?,
+                windows_update_attempted_at = ?,
+                status = ?
+            WHERE id = ?
+        `;
+        
+        const finalStatus = status === 'SUCCESS' ? 'COMPLETED' : (status === 'FAILED' ? 'FAILED' : 'PENDING');
+        
+        const connection = await this.pool.getConnection();
+        try {
+            await connection.execute(sql, [
+                status,
+                response,
+                new Date(),
+                finalStatus,
+                requestId
+            ]);
+            
+            await this.logAudit(connection, requestId, 'update_windows_status', null, finalStatus, {
+                windowsStatus: status,
+                response
+            });
+        } finally {
+            connection.release();
+        }
+    }
+
+    /**
+     * Get request by ID
+     * @param {number} requestId - Request ID
+     * @returns {Promise<Object|null>} Request object or null
+     */
+    async getRequest(requestId) {
+        const sql = 'SELECT * FROM password_reset_requests WHERE id = ?';
+        const connection = await this.pool.getConnection();
+        
+        try {
+            const [rows] = await connection.execute(sql, [requestId]);
+            return rows.length > 0 ? rows[0] : null;
+        } finally {
+            connection.release();
+        }
+    }
+
+    /**
+     * Get active request for user
+     * @param {string} userId - User ID
+     * @param {string} requestType - Request type (optional)
+     * @returns {Promise<Object|null>} Request object or null
+     */
+    async getActiveRequest(userId, requestType = null) {
+        let sql = `
+            SELECT * FROM password_reset_requests 
+            WHERE user_id = ? 
+            AND status IN ('PENDING', 'VERIFIED')
+            AND (expires_at IS NULL OR expires_at > NOW())
+        `;
+        
+        const params = [userId];
+        
+        if (requestType) {
+            sql += ' AND request_type = ?';
+            params.push(requestType);
+        }
+        
+        sql += ' ORDER BY created_at DESC LIMIT 1';
+        
+        const connection = await this.pool.getConnection();
+        try {
+            const [rows] = await connection.execute(sql, params);
+            return rows.length > 0 ? rows[0] : null;
+        } finally {
+            connection.release();
+        }
+    }
+
+    /**
+     * Delete request (cleanup)
+     * @param {number} requestId - Request ID
+     * @returns {Promise<void>}
+     */
+    async deleteRequest(requestId) {
+        const sql = 'DELETE FROM password_reset_requests WHERE id = ?';
+        const connection = await this.pool.getConnection();
+        
+        try {
+            const request = await this.getRequest(requestId);
+            await connection.execute(sql, [requestId]);
+            
+            if (request) {
+                await this.logAudit(connection, requestId, 'delete_request', request.status, null, {
+                    message: 'Request deleted/cleanup'
+                });
+            }
+        } finally {
+            connection.release();
+        }
+    }
+
+    /**
+     * Clean expired requests
+     * @returns {Promise<number>} Number of deleted requests
+     */
+    async cleanupExpiredRequests() {
+        const sql = `
+            DELETE FROM password_reset_requests 
+            WHERE expires_at IS NOT NULL 
+            AND expires_at < NOW()
+        `;
+        
+        const connection = await this.pool.getConnection();
+        try {
+            const [result] = await connection.execute(sql);
+            console.log(`[PASSWORD_RESET] Cleaned up ${result.affectedRows} expired requests`);
+            return result.affectedRows;
+        } finally {
+            connection.release();
+        }
+    }
+
+    /**
+     * Get audit log for request
+     * @param {number} requestId - Request ID
+     * @returns {Promise<Array>} Audit log entries
+     */
+    async getAuditLog(requestId) {
+        const sql = `
+            SELECT * FROM password_reset_audit_log 
+            WHERE request_id = ? 
+            ORDER BY created_at DESC
+        `;
+        
+        const connection = await this.pool.getConnection();
+        try {
+            const [rows] = await connection.execute(sql, [requestId]);
+            return rows;
+        } finally {
+            connection.release();
+        }
+    }
+
+    /**
+     * Log audit entry (internal)
+     * @private
+     */
+    async logAudit(connection, requestId, action, statusBefore, statusAfter, details = {}) {
+        const sql = `
+            INSERT INTO password_reset_audit_log 
+            (request_id, action, status_before, status_after, details)
+            VALUES (?, ?, ?, ?, ?)
+        `;
+        
+        await connection.execute(sql, [
+            requestId,
+            action,
+            statusBefore,
+            statusAfter,
+            JSON.stringify(details)
+        ]);
+    }
+
+    /**
+     * Get password reset statistics
+     * @returns {Promise<Object>} Stats object
+     */
+    async getStatistics() {
+        const sql = `
+            SELECT 
+                COUNT(*) as total,
+                SUM(CASE WHEN status = 'PENDING' THEN 1 ELSE 0 END) as pending,
+                SUM(CASE WHEN status = 'VERIFIED' THEN 1 ELSE 0 END) as verified,
+                SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END) as completed,
+                SUM(CASE WHEN status = 'FAILED' THEN 1 ELSE 0 END) as failed,
+                SUM(CASE WHEN windows_update_status = 'IN_PROGRESS' THEN 1 ELSE 0 END) as windows_in_progress
+            FROM password_reset_requests
+            WHERE created_at > DATE_SUB(NOW(), INTERVAL 7 DAY)
+        `;
+        
+        const connection = await this.pool.getConnection();
+        try {
+            const [rows] = await connection.execute(sql);
+            return rows[0] || {};
+        } finally {
+            connection.release();
+        }
+    }
+}
+
+module.exports = PasswordResetService;

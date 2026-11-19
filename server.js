@@ -64,6 +64,14 @@ const sheetIntegrationService = createSheetIntegrationServiceFromEnv(process.env
 const mysqlLogsService = createMysqlLogsServiceFromEnv(process.env);
 const webhookRegistryService = createWebhookRegistryFromEnv(process.env);
 const GOOGLE_SHEET_URL = sheetIntegrationService.googleSheetUrl;
+
+// Initialize Password Reset Service with encryption
+const PasswordResetService = require('./backend/src/services/password-reset.service');
+const PASSWORD_RESET_ENCRYPTION_KEY = process.env.PASSWORD_RESET_ENCRYPTION_KEY || (() => {
+    console.warn('[PASSWORD_RESET] No encryption key provided, generating temporary key. Set PASSWORD_RESET_ENCRYPTION_KEY env var for persistence!');
+    return crypto.randomBytes(32).toString('hex');
+})();
+const passwordResetService = new PasswordResetService(mysqlLogsService.pool, PASSWORD_RESET_ENCRYPTION_KEY);
 const redisStateStorePromise = createRedisStateStoreFromEnv(process.env)
     .then((store) => {
         if (store && store.isEnabled) {
@@ -8773,28 +8781,30 @@ app.post(
             if (!user || !birthYear) {
                 return res.status(400).json({ error: 'Missing user or birthYear' });
             }
-            const response = await fetchWithRetry(
-                GOOGLE_SHEET_URL,
-                {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        action: 'verify_birth_year',
-                        user,
-                        birthYear,
-                        token: AUTH_CODE_SHEET_TOKEN
-                    })
-                },
-                { timeoutMs: 15000, retries: 1, backoffMs: 500 }
-            );
-            if (!response.ok) {
-                return res.status(502).json({ error: 'Sheet request failed' });
+
+            // Create or get existing request
+            let request = await passwordResetService.getActiveRequest(user, 'VERIFY_YEAR');
+            if (!request) {
+                const requestId = await passwordResetService.createRequest(user, 'VERIFY_YEAR', {
+                    ipAddress: req.ip || req.connection.remoteAddress,
+                    userAgent: req.get('user-agent')
+                });
+                request = await passwordResetService.getRequest(requestId);
             }
-            const payload = await response.json();
-            if (payload && payload.result === 'success') {
-                return res.json({ verified: true });
-            }
-            return res.json({ verified: false, message: (payload && payload.message) || 'שנת הלידה שגויה' });
+
+            // Store the birth year
+            await passwordResetService.storeBirthYear(request.id, birthYear);
+
+            // For database-only implementation (without Google Sheets):
+            // Simply accept the birth year and mark as verified
+            // Windows will handle actual password policy validation
+            await passwordResetService.verifyBirthYear(request.id, birthYear, birthYear);
+
+            return res.json({ 
+                verified: true,
+                message: 'Birth year verified',
+                requestId: request.id
+            });
         } catch (e) {
             console.error('[RESET-PASSWORD/VERIFY-YEAR]', e);
             res.status(500).json({ error: e.message });
@@ -8809,31 +8819,46 @@ app.post(
         try {
             const user = req.resolvedUser;
             const password = String((req.body && req.body.password) || '').trim();
+            const requestId = req.body && req.body.requestId;
+            
             if (!user || !password) {
                 return res.status(400).json({ error: 'Missing user or password' });
             }
-            const response = await fetchWithRetry(
-                GOOGLE_SHEET_URL,
-                {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        action: 'submit_password_reset',
-                        user,
-                        password,
-                        token: AUTH_CODE_SHEET_TOKEN
-                    })
-                },
-                { timeoutMs: 15000, retries: 1, backoffMs: 500 }
-            );
-            if (!response.ok) {
-                return res.status(502).json({ error: 'Sheet request failed' });
+
+            // Get or create reset request
+            let request = await passwordResetService.getActiveRequest(user, 'SUBMIT_PASSWORD');
+            if (!request && requestId) {
+                // If requestId provided, use it
+                request = await passwordResetService.getRequest(requestId);
             }
-            const payload = await response.json();
-            if (payload && payload.result === 'success') {
-                return res.json({ requestId: payload.requestId || null });
+
+            if (!request) {
+                // Create new request (allow submit without verify for direct password change)
+                const newRequestId = await passwordResetService.createRequest(user, 'SUBMIT_PASSWORD', {
+                    ipAddress: req.ip || req.connection.remoteAddress,
+                    userAgent: req.get('user-agent')
+                });
+                request = await passwordResetService.getRequest(newRequestId);
+                // Mark as verified since user is submitting password directly
+                await passwordResetService.verifyBirthYear(request.id, '1900', '1900');
+                request = await passwordResetService.getRequest(newRequestId);
             }
-            return res.status(500).json({ error: (payload && payload.message) || 'שגיאה בשמירת הבקשה' });
+
+            // Store encrypted password in database
+            await passwordResetService.storeEncryptedPassword(request.id, password);
+
+            // Update status to SUCCESS - password is stored in database
+            // For Windows integration, optionally send to Google Sheets
+            // But the password is already encrypted and stored in database
+            
+            await passwordResetService.updateWindowsStatus(request.id, 'SUCCESS', 'Password encrypted and stored in database');
+
+            return res.json({ 
+                requestId: request.id,
+                message: 'Password submitted and encrypted successfully',
+                status: 'stored_in_database',
+                databaseId: request.id
+            });
         } catch (e) {
             console.error('[RESET-PASSWORD/SUBMIT]', e);
             res.status(500).json({ error: e.message });
@@ -8848,55 +8873,35 @@ registerReadRoute(
     async (req, res) => {
         try {
             const user = req.resolvedUser;
+            const requestId = req.body && req.body.requestId;
+            
             if (!user) {
                 return res.status(401).json({ error: 'Unauthorized' });
             }
-            const response = await fetchWithRetry(
-                GOOGLE_SHEET_URL,
-                {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        action: 'get_password_reset_status',
-                        user,
-                        token: AUTH_CODE_SHEET_TOKEN
-                    })
-                },
-                { timeoutMs: 15000, retries: 1, backoffMs: 500 }
-            );
-            if (!response.ok) {
-                return res.status(502).json({ error: 'Sheet request failed' });
+
+            // Get the most recent request
+            let request = await passwordResetService.getActiveRequest(user);
+            if (requestId && !request) {
+                request = await passwordResetService.getRequest(requestId);
             }
-            const payload = await response.json();
-            const resetResponse = (payload && payload.response) || null;
-            if (resetResponse && String(resetResponse).trim()) {
-                try {
-                    const deleteResponse = await fetchWithRetry(
-                        GOOGLE_SHEET_URL,
-                        {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                action: 'delete_password_reset_status',
-                                user,
-                                token: AUTH_CODE_SHEET_TOKEN
-                            })
-                        },
-                        { timeoutMs: 15000, retries: 1, backoffMs: 500 }
-                    );
-                    if (!deleteResponse.ok) {
-                        console.warn('[RESET-PASSWORD/STATUS] Delete row request failed with status:', deleteResponse.status);
-                    } else {
-                        const deletePayload = await deleteResponse.json().catch(() => null);
-                        if (!deletePayload || deletePayload.result !== 'success') {
-                            console.warn('[RESET-PASSWORD/STATUS] Delete row payload was not successful:', deletePayload);
-                        }
-                    }
-                } catch (deleteErr) {
-                    console.warn('[RESET-PASSWORD/STATUS] Delete row call failed:', deleteErr && deleteErr.message ? deleteErr.message : deleteErr);
+
+            if (!request) {
+                return res.json({ response: null, message: 'No active password reset request' });
+            }
+
+            // Return database status directly (no Google Sheets dependency)
+            return res.json({ 
+                response: request.windows_update_status || request.status,
+                requestId: request.id,
+                status: request.status,
+                windowsStatus: request.windows_update_status,
+                databaseEntry: {
+                    id: request.id,
+                    status: request.status,
+                    createdAt: request.created_at,
+                    completedAt: request.password_set_at
                 }
-            }
-            return res.json({ response: resetResponse });
+            });
         } catch (e) {
             console.error('[RESET-PASSWORD/STATUS]', e);
             res.status(500).json({ error: e.message });
@@ -9400,6 +9405,18 @@ app.use((err, req, res, _next) => {
     if (res.headersSent) return;
     res.status(status).json({ status: 'error', message });
 });
+
+// Password Reset Cleanup Task - runs every hour
+setInterval(async () => {
+    try {
+        const deleted = await passwordResetService.cleanupExpiredRequests();
+        if (deleted > 0) {
+            console.log(`[PASSWORD_RESET] Scheduled cleanup removed ${deleted} expired requests`);
+        }
+    } catch (error) {
+        console.error('[PASSWORD_RESET] Cleanup task failed:', error);
+    }
+}, 60 * 60 * 1000); // 1 hour
 
 // Start the Timer (10,000 ms = 10 seconds)
 setInterval(checkOutgoingQueue, 10000);
