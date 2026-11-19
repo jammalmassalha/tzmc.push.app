@@ -241,12 +241,21 @@ class PasswordResetService {
      * @returns {Promise<void>}
      */
     async updateWindowsStatus(requestId, status, response = null) {
+        // First get current status to avoid overwriting COMPLETED
+        const currentRequest = await this.getRequest(requestId);
+        if (!currentRequest) {
+            throw new Error(`Request ${requestId} not found`);
+        }
+        
+        // If status is already COMPLETED (password was submitted), don't revert it
+        const shouldPreserveStatus = currentRequest.status === 'COMPLETED';
+        
         const sql = `
             UPDATE password_reset_requests 
             SET windows_update_status = ?,
                 windows_update_response = ?,
-                windows_update_attempted_at = ?,
-                status = ?
+                windows_update_attempted_at = ?
+                ${!shouldPreserveStatus ? ', status = ?' : ''}
             WHERE id = ?
         `;
         
@@ -254,17 +263,16 @@ class PasswordResetService {
         
         const connection = await this.pool.getConnection();
         try {
-            await connection.execute(sql, [
-                status,
-                response,
-                new Date(),
-                finalStatus,
-                requestId
-            ]);
+            const params = shouldPreserveStatus 
+                ? [status, response, new Date(), requestId]
+                : [status, response, new Date(), finalStatus, requestId];
             
-            await this.logAudit(connection, requestId, 'update_windows_status', null, finalStatus, {
+            await connection.execute(sql, params);
+            
+            await this.logAudit(connection, requestId, 'update_windows_status', null, shouldPreserveStatus ? currentRequest.status : finalStatus, {
                 windowsStatus: status,
-                response
+                response,
+                preservedStatus: shouldPreserveStatus
             });
         } finally {
             connection.release();
