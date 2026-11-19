@@ -251,7 +251,7 @@ function registerShuttleController(app, deps = {}) {
                         return res.json(parsed);
                     } else {
                         console.log('[SHUTTLE EMPLOYEES] ❌ Response is neither array nor object (type:', typeof parsed, 'value:', parsed, ')');
-                        return res.json({ result: 'success', data: [] });
+                        return res.json({ result: 'success', data: [], parsed: parsed });
                     }
                 } catch (parseError) {
                     console.error('[SHUTTLE EMPLOYEES] ❌ JSON parse error:', parseError.message);
@@ -262,7 +262,7 @@ function registerShuttleController(app, deps = {}) {
                         console.warn('[SHUTTLE EMPLOYEES] ⚠️ EMPTY FALLBACK DATA - Google Apps Script might be returning empty or malformed response');
                         console.warn('[SHUTTLE EMPLOYEES] Raw body for debugging:', body);
                     }
-                    return res.json({ result: 'success', data: fallbackData });
+                    return res.json({ result: 'success', data: fallbackData, body: body });
                 }
             } catch (error) {
                 const message = error && error.message ? error.message : 'Failed to load shuttle employees';
