@@ -8778,6 +8778,12 @@ app.post(
         try {
             const user = req.resolvedUser;
             const birthYear = String((req.body && req.body.birthYear) || '').trim();
+            
+            console.log('[RESET-PASSWORD/VERIFY-YEAR] Received request:', {
+                user,
+                birthYear
+            });
+            
             if (!user || !birthYear) {
                 return res.status(400).json({ error: 'Missing user or birthYear' });
             }
@@ -8795,10 +8801,39 @@ app.post(
             // Store the birth year
             await passwordResetService.storeBirthYear(request.id, birthYear);
 
-            // For database-only implementation (without Google Sheets):
-            // Simply accept the birth year and mark as verified
-            // Windows will handle actual password policy validation
-            await passwordResetService.verifyBirthYear(request.id, birthYear, birthYear);
+            // Verify birth year against Subscribe.YearOfBirth
+            const actualYearOfBirth = await mysqlLogsService.getSubscribeYearOfBirth(user);
+            console.log('[RESET-PASSWORD/VERIFY-YEAR] Verification:', {
+                user,
+                providedYear: birthYear,
+                actualYear: actualYearOfBirth,
+                match: birthYear === actualYearOfBirth
+            });
+
+            if (!actualYearOfBirth) {
+                console.error('[RESET-PASSWORD/VERIFY-YEAR] No YearOfBirth found for user:', user);
+                return res.status(400).json({ 
+                    verified: false,
+                    message: 'User not found or no birth year on record'
+                });
+            }
+
+            if (birthYear !== actualYearOfBirth) {
+                console.warn('[RESET-PASSWORD/VERIFY-YEAR] Birth year mismatch for user:', user);
+                await passwordResetService.updateWindowsStatus(
+                    request.id, 
+                    'FAILED', 
+                    `Birth year mismatch: provided ${birthYear}, actual ${actualYearOfBirth}`
+                );
+                return res.json({ 
+                    verified: false,
+                    message: 'Birth year does not match our records'
+                });
+            }
+
+            // Birth year matches - mark as verified
+            await passwordResetService.verifyBirthYear(request.id, birthYear, actualYearOfBirth);
+            console.log('[RESET-PASSWORD/VERIFY-YEAR] Birth year verified successfully for request:', request.id);
 
             return res.json({ 
                 verified: true,
@@ -8806,7 +8841,7 @@ app.post(
                 requestId: request.id
             });
         } catch (e) {
-            console.error('[RESET-PASSWORD/VERIFY-YEAR]', e);
+            console.error('[RESET-PASSWORD/VERIFY-YEAR] ERROR:', e.message, e.stack);
             res.status(500).json({ error: e.message });
         }
     }

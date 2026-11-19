@@ -2724,6 +2724,23 @@ class MysqlLogsService {
             return '';
         }
     }
+    async getSubscribeYearOfBirth(user) {
+        const key = String(user || '').trim();
+        if (!key)
+            return '';
+        await this.ensureSubscribeTable();
+        try {
+            const [rows] = await this.pool.query('SELECT `YearOfBirth` FROM `Subscribe` WHERE `User` = ? LIMIT 1', [key]);
+            if (!rows || rows.length === 0)
+                return '';
+            const yearOfBirth = String(rows[0].YearOfBirth || '').trim();
+            return yearOfBirth;
+        }
+        catch (err) {
+            console.error('[MYSQL] getSubscribeYearOfBirth error:', String(err.message || ''));
+            return '';
+        }
+    }
     async getContacts(requestingUser) {
         await this.ensureSubscribeTable();
         try {
