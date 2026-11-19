@@ -59,18 +59,24 @@ GET /reset-password/ad/get-new-requests
     {
       "id": 123,
       "user_id": "0546799693",
+      "username": "gamal.massalha",
+      "full_name": "Gamal Massalha",
       "request_type": "VERIFY_YEAR",
       "status": "VERIFIED",
       "windows_update_status": null,
+      "password": "NewP@ssw0rd!",
       "created_at": "2026-11-19T10:00:00Z",
       "attempt_count": 1
     },
     {
       "id": 124,
       "user_id": "0502101980",
+      "username": "mital.kakon",
+      "full_name": "Mital Kakon",
       "request_type": "SUBMIT_PASSWORD",
       "status": "VERIFIED",
       "windows_update_status": "FAILED",
+      "password": "SecurePass123!",
       "created_at": "2026-11-19T10:05:00Z",
       "attempt_count": 2
     }
@@ -83,6 +89,21 @@ GET /reset-password/ad/get-new-requests
   }
 }
 ```
+
+### Response Fields Explanation
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | number | Unique request ID |
+| `user_id` | string | Phone number identifier (e.g., '0546799693') |
+| `username` | string | **NEW** - Windows username from Subscribe table (e.g., 'gamal.massalha') |
+| `full_name` | string | **NEW** - Full name from Subscribe table |
+| `request_type` | string | Type of reset: VERIFY_YEAR, SUBMIT_PASSWORD, BY_USERNAME |
+| `status` | string | Current status: PENDING, VERIFIED, COMPLETED, FAILED, EXPIRED |
+| `windows_update_status` | string | Windows AD update status: null, PENDING, IN_PROGRESS, SUCCESS, FAILED |
+| `password` | string | **NEW** - Plaintext password for Windows AD update |
+| `created_at` | string | ISO 8601 timestamp when request was created |
+| `attempt_count` | number | Number of update attempts made |
 
 ### Error Responses
 

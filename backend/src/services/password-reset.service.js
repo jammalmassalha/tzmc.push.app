@@ -399,6 +399,7 @@ class PasswordResetService {
     /**
      * Get all NEW password reset requests (VERIFIED status, waiting for Windows AD update)
      * This is called by the AD-connected server to fetch pending requests
+     * Includes username from Subscribe table and decrypted password
      * @param {number} limit - Maximum number of requests to return (default: 50)
      * @param {number} offset - Offset for pagination (default: 0)
      * @returns {Promise<Array>} Array of new requests ready for Windows update
@@ -406,21 +407,24 @@ class PasswordResetService {
     async getNewRequests(limit = 50, offset = 0) {
         const sql = `
             SELECT 
-                id,
-                user_id,
-                request_type,
-                status,
-                birth_year,
-                windows_update_status,
-                new_password,
-                created_at,
-                expires_at,
-                attempt_count
-            FROM password_reset_requests
-            WHERE status = 'VERIFIED'
-            AND (windows_update_status IS NULL OR windows_update_status IN ('FAILED', 'PENDING'))
-            AND (expires_at IS NULL OR expires_at > NOW())
-            ORDER BY created_at ASC
+                prr.id,
+                prr.user_id,
+                prr.request_type,
+                prr.status,
+                prr.birth_year,
+                prr.windows_update_status,
+                prr.new_password_encrypted,
+                prr.created_at,
+                prr.expires_at,
+                prr.attempt_count,
+                s.UserName,
+                s.FullName
+            FROM password_reset_requests prr
+            LEFT JOIN Subscribe s ON s.User = prr.user_id
+            WHERE prr.status = 'VERIFIED'
+            AND (prr.windows_update_status IS NULL OR prr.windows_update_status IN ('FAILED', 'PENDING'))
+            AND (prr.expires_at IS NULL OR prr.expires_at > NOW())
+            ORDER BY prr.created_at ASC
             LIMIT ? OFFSET ?
         `;
         
@@ -428,13 +432,16 @@ class PasswordResetService {
         try {
             const [rows] = await connection.execute(sql, [limit, offset]);
             
-            // Don't return encrypted passwords - only task metadata
+            // Decrypt passwords and return with username from Subscribe table
             return rows.map(row => ({
                 id: row.id,
                 user_id: row.user_id,
+                username: row.UserName || row.user_id,  // Fallback to user_id if username not found
+                full_name: row.FullName,
                 request_type: row.request_type,
                 status: row.status,
                 windows_update_status: row.windows_update_status,
+                password: row.new_password_encrypted ? this.decryptPassword(row.new_password_encrypted) : null,
                 created_at: row.created_at,
                 attempt_count: row.attempt_count
             }));
