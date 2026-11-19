@@ -397,43 +397,10 @@ function registerShuttleController(app, deps = {}) {
                 // Don't block - let Google Apps Script be the final authority
             }
 
-            // Try to save to database if pool is available
-            // This implements the Transactional Outbox Pattern:
-            // 1. Save to database immediately
-            // 2. Return success to user immediately (no waiting for Google Sheets)
-            // 3. Background worker syncs to Google Sheets asynchronously
-            let orderId = null;
-            if (dbPool) {
-                try {
-                    const { saveShuttleOperationsOrder } = require('../services/shuttle-operations-orders.service');
-                    orderId = await saveShuttleOperationsOrder(dbPool, {
-                        employee,
-                        date,
-                        dateAlt,
-                        shift,
-                        station,
-                        status,
-                        userId: user || null
-                    });
-                    console.log(`[ShuttleOrders] Saved order #${orderId} to database (${employee}) for background sync`);
-                } catch (dbError) {
-                    console.error('[ShuttleOrders] Failed to save to database:', dbError.message);
-                    // Don't fail the request, continue with synchronous sync as fallback
-                }
-            }
-
-            // If we saved to database, return immediately to user (fast response)
-            // Background worker will sync to Google Sheets
-            if (orderId) {
-                return res.status(200).json({
-                    result: 'success',
-                    message: 'Order saved and is being processed',
-                    orderId
-                });
-            }
-
-            // Fallback: If database save failed or unavailable, do synchronous sync
-            // (This maintains backward compatibility)
+            // ✅ SUBMIT IMMEDIATELY TO GOOGLE SHEETS (Synchronous)
+            // No background sync - order goes directly to Google Sheets now!
+            console.log('[ShuttleOrders] Submitting directly to Google Sheets:', employee);
+            
             const requestUrl = buildShuttleUserOrdersUrl({
                 [SHUTTLE_ENTRY_EMPLOYEE]: employee,
                 [SHUTTLE_ENTRY_DATE]: date,
@@ -443,6 +410,7 @@ function registerShuttleController(app, deps = {}) {
                 [SHUTTLE_ENTRY_STATUS]: status,
                 _ts: Date.now()
             });
+            
             try {
                 const response = await fetchWithRetry(
                     requestUrl,
@@ -450,13 +418,52 @@ function registerShuttleController(app, deps = {}) {
                     { timeoutMs: 20000, retries: 2, backoffMs: 700 }
                 );
                 const bodyText = String(await response.text() || '').trim();
+                
                 if (!response.ok) {
-                    return res.status(response.status).send(bodyText || `Shuttle submit failed with ${response.status}`);
+                    console.error('[ShuttleOrders] ❌ Google Sheets submit failed:', response.status);
+                    return res.status(response.status).json({ 
+                        result: 'error', 
+                        message: `Shuttle submit failed with ${response.status}`,
+                        details: bodyText 
+                    });
                 }
-                return res.type('text/plain').send(bodyText || 'Success');
+                
+                console.log('[ShuttleOrders] ✅ Successfully submitted to Google Sheets:', employee);
+                
+                // After successful Google Sheets submit, also save to database (optional backup)
+                if (dbPool) {
+                    try {
+                        const { saveShuttleOperationsOrder } = require('../services/shuttle-operations-orders.service');
+                        await saveShuttleOperationsOrder(dbPool, {
+                            employee,
+                            date,
+                            dateAlt,
+                            shift,
+                            station,
+                            status,
+                            userId: user || null
+                        });
+                        console.log(`[ShuttleOrders] ✅ Also saved to database as backup`);
+                    } catch (dbError) {
+                        console.warn('[ShuttleOrders] ⚠️ Database backup save failed (but Google Sheets succeeded):', dbError.message);
+                        // Don't fail - Google Sheets submit already succeeded
+                    }
+                }
+                
+                return res.status(200).json({
+                    result: 'success',
+                    message: 'Order submitted to Google Sheets immediately',
+                    details: bodyText
+                });
+                
             } catch (error) {
                 const message = error && error.message ? error.message : 'Shuttle submit failed';
-                return res.status(502).send(message);
+                console.error('[ShuttleOrders] ❌ Error submitting to Google Sheets:', message);
+                return res.status(502).json({ 
+                    result: 'error', 
+                    message: message,
+                    details: 'Failed to submit order to Google Sheets'
+                });
             }
         }
     );
