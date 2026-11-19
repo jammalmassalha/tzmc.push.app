@@ -9100,7 +9100,147 @@ registerReadRoute(
     }
 );
 
+// ============================================================================
+// PASSWORD RESET AD SERVER APIs - For AD-connected server integration
+// ============================================================================
+
+/**
+ * API 1: Get all NEW password reset requests (VERIFIED, waiting for Windows update)
+ * Called by AD server to fetch pending requests
+ * Authentication: APP_SERVER_TOKEN
+ * Returns paginated list of requests ready for Windows AD password update
+ */
+app.get(
+    ['/reset-password/ad/get-new-requests', '/notify/reset-password/ad/get-new-requests'],
+    async (req, res) => {
+        try {
+            const token = String(req.query.token || '').trim();
+            
+            // Validate server token
+            if (!token || token !== APP_SERVER_TOKEN) {
+                return res.status(401).json({ 
+                    error: 'Unauthorized',
+                    message: 'Invalid or missing AD server token'
+                });
+            }
+
+            const limit = Math.min(parseInt(req.query.limit || '50'), 500);
+            const offset = parseInt(req.query.offset || '0');
+
+            if (isNaN(limit) || isNaN(offset) || limit < 1 || offset < 0) {
+                return res.status(400).json({ 
+                    error: 'Invalid pagination parameters',
+                    message: 'limit must be 1-500, offset must be >= 0'
+                });
+            }
+
+            const requests = await passwordResetService.getNewRequests(limit, offset);
+            const totalCount = await passwordResetService.getNewRequestsCount();
+
+            console.log(`[RESET-PASSWORD/AD/GET-NEW] Returned ${requests.length} new requests (total: ${totalCount})`);
+
+            return res.json({
+                result: 'success',
+                data: requests,
+                pagination: {
+                    limit,
+                    offset,
+                    total: totalCount,
+                    hasMore: (offset + limit) < totalCount
+                }
+            });
+        } catch (e) {
+            console.error('[RESET-PASSWORD/AD/GET-NEW]', e);
+            res.status(500).json({ 
+                error: 'Failed to fetch new requests',
+                message: e.message
+            });
+        }
+    }
+);
+
+/**
+ * API 2: Update password reset request status from AD server
+ * Called by AD server after attempting Windows password update
+ * Authentication: APP_SERVER_TOKEN
+ * Updates request status and logs the response from Windows AD
+ */
+app.post(
+    ['/reset-password/ad/update-status', '/notify/reset-password/ad/update-status'],
+    bodyParser.json({ limit: '10mb' }),
+    async (req, res) => {
+        try {
+            const token = String(req.body.token || '').trim();
+            
+            // Validate server token
+            if (!token || token !== APP_SERVER_TOKEN) {
+                return res.status(401).json({ 
+                    error: 'Unauthorized',
+                    message: 'Invalid or missing AD server token'
+                });
+            }
+
+            const { requestId, status, response: adResponse, adServer } = req.body;
+
+            // Validate required fields
+            if (!requestId || !status) {
+                return res.status(400).json({
+                    error: 'Missing required fields',
+                    message: 'requestId and status are required'
+                });
+            }
+
+            const validStatuses = ['IN_PROGRESS', 'SUCCESS', 'FAILED'];
+            if (!validStatuses.includes(status)) {
+                return res.status(400).json({
+                    error: 'Invalid status',
+                    message: `Status must be one of: ${validStatuses.join(', ')}`
+                });
+            }
+
+            // Update the request status
+            const updated = await passwordResetService.updateRequestStatusFromAD(
+                requestId,
+                status,
+                {
+                    response: adResponse,
+                    adServer: adServer || null
+                }
+            );
+
+            console.log(`[RESET-PASSWORD/AD/UPDATE-STATUS] Updated request ${requestId} to ${status}`);
+
+            return res.json({
+                result: 'success',
+                data: {
+                    id: updated.id,
+                    user_id: updated.user_id,
+                    status: updated.status,
+                    windows_update_status: updated.windows_update_status,
+                    updated_at: updated.updated_at
+                },
+                message: `Request status updated to ${status}`
+            });
+        } catch (e) {
+            console.error('[RESET-PASSWORD/AD/UPDATE-STATUS]', e);
+            
+            if (e.message.includes('Request not found')) {
+                return res.status(404).json({
+                    error: 'Request not found',
+                    message: 'Request ID not found or not in VERIFIED status'
+                });
+            }
+
+            res.status(500).json({
+                error: 'Failed to update request status',
+                message: e.message
+            });
+        }
+    }
+);
+
 app.post('/notify', async (req, res) => {
+
     try {
         const { targetUser, title, shortText, longText, senderuser, imageUrl } = req.body;
 
