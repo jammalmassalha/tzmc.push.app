@@ -9137,10 +9137,7 @@ app.get(
             const requests = await passwordResetService.getNewRequests(limit, offset);
             const totalCount = await passwordResetService.getNewRequestsCount();
 
-            // Log password access for security audit
-            if (requests.length > 0) {
-                console.log(`[RESET-PASSWORD/AD/GET-NEW] SECURITY AUDIT: Returned ${requests.length} requests with passwords to AD server. User IDs: ${requests.map(r => r.user_id).join(', ')}`);
-            }
+            console.log(`[RESET-PASSWORD/AD/GET-NEW] Returned ${requests.length} new requests (total: ${totalCount})`);
 
             return res.json({
                 result: 'success',
