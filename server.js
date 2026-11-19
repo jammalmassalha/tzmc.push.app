@@ -8821,7 +8821,16 @@ app.post(
             const password = String((req.body && req.body.password) || '').trim();
             const requestId = req.body && req.body.requestId;
             
+            console.log('[RESET-PASSWORD/SUBMIT] Received request:', {
+                user,
+                passwordLength: password.length,
+                requestId,
+                resolvedUser: req.resolvedUser,
+                bodyUser: req.body?.user
+            });
+            
             if (!user || !password) {
+                console.error('[RESET-PASSWORD/SUBMIT] Missing user or password:', { user: !!user, password: !!password });
                 return res.status(400).json({ error: 'Missing user or password' });
             }
 
@@ -8849,12 +8858,22 @@ app.post(
                 request = await passwordResetService.getRequest(newRequestId);
             }
 
+            console.log('[RESET-PASSWORD/SUBMIT] Found/created request:', {
+                requestId: request.id,
+                requestType: request.request_type,
+                currentStatus: request.status
+            });
+
             // Store encrypted password in database
             await passwordResetService.storeEncryptedPassword(request.id, password);
+
+            console.log('[RESET-PASSWORD/SUBMIT] Password stored for request:', request.id);
 
             // Set windows_update_status to PENDING so AD server can pick it up
             // Don't mark as SUCCESS until AD server actually processes the request
             await passwordResetService.updateWindowsStatus(request.id, 'PENDING', 'Password encrypted and stored - waiting for AD server');
+
+            console.log('[RESET-PASSWORD/SUBMIT] Status updated to PENDING for request:', request.id);
 
             return res.json({ 
                 requestId: request.id,
@@ -8863,7 +8882,11 @@ app.post(
                 databaseId: request.id
             });
         } catch (e) {
-            console.error('[RESET-PASSWORD/SUBMIT]', e);
+            console.error('[RESET-PASSWORD/SUBMIT] ERROR:', {
+                message: e.message,
+                stack: e.stack,
+                name: e.name
+            });
             res.status(500).json({ error: e.message });
         }
     }
