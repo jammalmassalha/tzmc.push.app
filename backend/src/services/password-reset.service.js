@@ -420,7 +420,7 @@ class PasswordResetService {
                 s.UserName,
                 s.FullName
             FROM password_reset_requests prr
-            LEFT JOIN Subscribe s ON s.User = prr.user_id
+            LEFT JOIN Subscribe s ON s.User COLLATE utf8mb4_unicode_ci = prr.user_id COLLATE utf8mb4_unicode_ci
             WHERE prr.status = 'VERIFIED'
             AND (prr.windows_update_status IS NULL OR prr.windows_update_status IN ('FAILED', 'PENDING'))
             AND (prr.expires_at IS NULL OR prr.expires_at > NOW())
