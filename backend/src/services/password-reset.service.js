@@ -425,12 +425,12 @@ class PasswordResetService {
             AND (prr.windows_update_status IS NULL OR prr.windows_update_status IN ('FAILED', 'PENDING'))
             AND (prr.expires_at IS NULL OR prr.expires_at > NOW())
             ORDER BY prr.created_at ASC
-            LIMIT ? OFFSET ?
+            LIMIT ${limit} OFFSET ${offset}
         `;
         
         const connection = await this.pool.getConnection();
         try {
-            const [rows] = await connection.execute(sql, [limit, offset]);
+            const [rows] = await connection.execute(sql);
             
             // Decrypt passwords and return with username from Subscribe table
             return rows.map(row => ({
