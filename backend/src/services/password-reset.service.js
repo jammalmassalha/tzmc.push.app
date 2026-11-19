@@ -395,6 +395,128 @@ class PasswordResetService {
             connection.release();
         }
     }
+
+    /**
+     * Get all NEW password reset requests (VERIFIED status, waiting for Windows AD update)
+     * This is called by the AD-connected server to fetch pending requests
+     * @param {number} limit - Maximum number of requests to return (default: 50)
+     * @param {number} offset - Offset for pagination (default: 0)
+     * @returns {Promise<Array>} Array of new requests ready for Windows update
+     */
+    async getNewRequests(limit = 50, offset = 0) {
+        const sql = `
+            SELECT 
+                id,
+                user_id,
+                request_type,
+                status,
+                birth_year,
+                windows_update_status,
+                new_password,
+                created_at,
+                expires_at,
+                attempt_count
+            FROM password_reset_requests
+            WHERE status = 'VERIFIED'
+            AND (windows_update_status IS NULL OR windows_update_status IN ('FAILED', 'PENDING'))
+            AND (expires_at IS NULL OR expires_at > NOW())
+            ORDER BY created_at ASC
+            LIMIT ? OFFSET ?
+        `;
+        
+        const connection = await this.pool.getConnection();
+        try {
+            const [rows] = await connection.execute(sql, [limit, offset]);
+            
+            // Don't return encrypted passwords - only task metadata
+            return rows.map(row => ({
+                id: row.id,
+                user_id: row.user_id,
+                request_type: row.request_type,
+                status: row.status,
+                windows_update_status: row.windows_update_status,
+                created_at: row.created_at,
+                attempt_count: row.attempt_count
+            }));
+        } finally {
+            connection.release();
+        }
+    }
+
+    /**
+     * Get total count of NEW requests (for pagination)
+     * @returns {Promise<number>} Count of new requests
+     */
+    async getNewRequestsCount() {
+        const sql = `
+            SELECT COUNT(*) as count
+            FROM password_reset_requests
+            WHERE status = 'VERIFIED'
+            AND (windows_update_status IS NULL OR windows_update_status IN ('FAILED', 'PENDING'))
+            AND (expires_at IS NULL OR expires_at > NOW())
+        `;
+        
+        const connection = await this.pool.getConnection();
+        try {
+            const [rows] = await connection.execute(sql);
+            return rows[0]?.count || 0;
+        } finally {
+            connection.release();
+        }
+    }
+
+    /**
+     * Update request status from AD server
+     * Called by the AD-connected server after attempting Windows password update
+     * @param {number} requestId - Request ID
+     * @param {string} newStatus - New status: IN_PROGRESS, SUCCESS, FAILED
+     * @param {Object} options - Additional options
+     * @returns {Promise<Object>} Updated request object
+     */
+    async updateRequestStatusFromAD(requestId, newStatus, options = {}) {
+        const validStatuses = ['IN_PROGRESS', 'SUCCESS', 'FAILED'];
+        if (!validStatuses.includes(newStatus)) {
+            throw new Error(`Invalid status. Must be one of: ${validStatuses.join(', ')}`);
+        }
+
+        const finalStatus = newStatus === 'SUCCESS' ? 'COMPLETED' : (newStatus === 'FAILED' ? 'FAILED' : 'IN_PROGRESS');
+
+        const sql = `
+            UPDATE password_reset_requests 
+            SET windows_update_status = ?,
+                windows_update_response = ?,
+                windows_update_attempted_at = ?,
+                status = ?,
+                updated_at = NOW()
+            WHERE id = ? AND status = 'VERIFIED'
+        `;
+        
+        const connection = await this.pool.getConnection();
+        try {
+            const result = await connection.execute(sql, [
+                newStatus,
+                options.response || null,
+                new Date(),
+                finalStatus,
+                requestId
+            ]);
+
+            if (result[0].affectedRows === 0) {
+                throw new Error('Request not found or not in VERIFIED status');
+            }
+
+            await this.logAudit(connection, requestId, 'update_status_from_ad', 'VERIFIED', finalStatus, {
+                windowsStatus: newStatus,
+                response: options.response,
+                adServer: options.adServer || null
+            });
+
+            const updated = await this.getRequest(requestId);
+            return updated;
+        } finally {
+            connection.release();
+        }
+    }
 }
 
 module.exports = PasswordResetService;
