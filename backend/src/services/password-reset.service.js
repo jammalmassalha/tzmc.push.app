@@ -421,7 +421,8 @@ class PasswordResetService {
                 s.FullName
             FROM password_reset_requests prr
             LEFT JOIN Subscribe s ON s.User COLLATE utf8mb4_unicode_ci = prr.user_id COLLATE utf8mb4_unicode_ci
-            WHERE prr.status = 'VERIFIED'
+            WHERE prr.status = 'COMPLETED'
+            AND prr.new_password_encrypted IS NOT NULL
             AND (prr.windows_update_status IS NULL OR prr.windows_update_status IN ('FAILED', 'PENDING'))
             AND (prr.expires_at IS NULL OR prr.expires_at > NOW())
             ORDER BY prr.created_at ASC
@@ -458,7 +459,8 @@ class PasswordResetService {
         const sql = `
             SELECT COUNT(*) as count
             FROM password_reset_requests
-            WHERE status = 'VERIFIED'
+            WHERE status = 'COMPLETED'
+            AND new_password_encrypted IS NOT NULL
             AND (windows_update_status IS NULL OR windows_update_status IN ('FAILED', 'PENDING'))
             AND (expires_at IS NULL OR expires_at > NOW())
         `;
