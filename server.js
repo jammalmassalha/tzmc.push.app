@@ -8826,7 +8826,12 @@ app.post(
             }
 
             // Get or create reset request
+            // First try to find an active request (SUBMIT_PASSWORD or VERIFY_YEAR)
             let request = await passwordResetService.getActiveRequest(user, 'SUBMIT_PASSWORD');
+            if (!request) {
+                // Also check for VERIFY_YEAR requests - user might be completing the flow
+                request = await passwordResetService.getActiveRequest(user, 'VERIFY_YEAR');
+            }
             if (!request && requestId) {
                 // If requestId provided, use it
                 request = await passwordResetService.getRequest(requestId);
