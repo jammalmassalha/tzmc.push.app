@@ -108,26 +108,27 @@ function Start-PasswordResetWorker {
     # Process each request
     foreach ($request in $batch.data) {
         $userId = $request.user_id
+        $username = $request.username        # NEW: Use username from API
+        $password = $request.password        # NEW: Use password from API
         $requestId = $request.id
         
-        Write-Host "--- Processing request $requestId for user $userId ---"
+        Write-Host "--- Processing request $requestId for user $username ($userId) ---"
         
         try {
             # Mark as in progress
             Update-RequestStatus -RequestId $requestId -Status "IN_PROGRESS"
             
             # Get the AD user
-            $adUser = Get-ADUser -Identity $userId -ErrorAction Stop
+            $adUser = Get-ADUser -Identity $username -ErrorAction Stop
             Write-Host "Found AD user: $($adUser.SamAccountName)"
             
-            # Generate new password
-            $newPassword = ([char[]](0..127) | Where-Object {$_ -match '[a-zA-Z0-9!@#$%^&*]'} | Sort-Object {Get-Random} | Join-String)[0..15] -join ''
-            Write-Host "Generated new password for $userId"
+            # Use the password from the API (already set by user)
+            Write-Host "Using password from password reset request"
             
-            # Update password in AD
+            # Update password in AD with the user-provided password
             Set-ADAccountPassword `
                 -Identity $adUser `
-                -NewPassword (ConvertTo-SecureString -AsPlainText -Force -String $newPassword) `
+                -NewPassword (ConvertTo-SecureString -AsPlainText -Force -String $password) `
                 -Reset `
                 -ErrorAction Stop
             
@@ -143,10 +144,10 @@ function Start-PasswordResetWorker {
             Update-RequestStatus `
                 -RequestId $requestId `
                 -Status "SUCCESS" `
-                -Response "Password successfully updated in Windows AD" `
+                -Response "Password successfully updated in Windows AD for $username" `
                 -AdServer $AdServerId
             
-            Write-Host "✓ Request $requestId completed successfully"
+            Write-Host "✓ Request $requestId completed successfully for $username"
         }
         catch {
             Write-Error "Failed to update user $userId : $_"
@@ -197,9 +198,12 @@ Expected response:
     {
       "id": 123,
       "user_id": "0546799693",
+      "username": "gamal.massalha",
+      "full_name": "Gamal Massalha",
       "request_type": "VERIFY_YEAR",
       "status": "VERIFIED",
       "windows_update_status": null,
+      "password": "NewP@ssw0rd!",
       "created_at": "2026-11-19T10:00:00Z",
       "attempt_count": 1
     }

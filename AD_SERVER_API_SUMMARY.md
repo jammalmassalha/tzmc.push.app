@@ -4,15 +4,28 @@
 
 You now have two new APIs that allow an Active Directory-connected server to manage password reset requests from your main application server.
 
-## What's New
+## 🔄 What's New (Updated)
 
-### Two New APIs
+### New Fields in API Response
+
+The Get New Requests API now returns **three additional fields** for better Windows AD integration:
+
+1. **`username`** - Windows username from Subscribe table (e.g., 'gamal.massalha')
+2. **`full_name`** - Full name from Subscribe table 
+3. **`password`** - Plaintext password for Windows AD password update
+
+These fields allow the AD server to:
+- Use the actual Windows username for AD lookups
+- Display user information in logs
+- Directly apply the user's password to their Windows AD account
+
+### Two APIs
 
 #### 1️⃣ **Get New Requests** (API 1)
 - **Endpoint**: `GET /notify/reset-password/ad/get-new-requests`
 - **Purpose**: Fetch pending password reset requests ready for Windows AD update
 - **Authentication**: Query parameter `token=APP_SERVER_TOKEN`
-- **Response**: List of requests with pagination support
+- **Response**: List of requests with **username**, **full_name**, and **password** fields
 - **Used by**: AD-connected server to fetch work items
 
 #### 2️⃣ **Update Request Status** (API 2)
@@ -127,9 +140,12 @@ curl "https://tzmc.app/notify/reset-password/ad/get-new-requests?token=YOUR_TOKE
     {
       "id": 123,
       "user_id": "0546799693",
+      "username": "gamal.massalha",
+      "full_name": "Gamal Massalha",
       "request_type": "VERIFY_YEAR",
       "status": "VERIFIED",
       "windows_update_status": null,
+      "password": "NewP@ssw0rd!",
       "created_at": "2026-11-19T10:00:00Z",
       "attempt_count": 1
     }
