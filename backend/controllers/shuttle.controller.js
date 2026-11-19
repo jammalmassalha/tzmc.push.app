@@ -242,21 +242,26 @@ function registerShuttleController(app, deps = {}) {
                     console.log('[SHUTTLE EMPLOYEES] Parsed JSON type:', Array.isArray(parsed) ? 'Array' : typeof parsed);
                     console.log('[SHUTTLE EMPLOYEES] Parsed length:', Array.isArray(parsed) ? parsed.length : 'N/A');
                     if (Array.isArray(parsed)) {
+                        console.log('[SHUTTLE EMPLOYEES] ✅ Array response with', parsed.length, 'items');
                         console.log('[SHUTTLE EMPLOYEES] First 3 items:', parsed.slice(0, 3));
                         return res.json({ result: 'success', data: parsed });
                     } else if (parsed && typeof parsed === 'object') {
                         // If it's an object (like orders response), return as-is
-                        console.log('[SHUTTLE EMPLOYEES] Returning object response:', Object.keys(parsed).join(', '));
+                        console.log('[SHUTTLE EMPLOYEES] ⚠️ Object response with keys:', Object.keys(parsed).join(', '));
                         return res.json(parsed);
                     } else {
-                        console.log('[SHUTTLE EMPLOYEES] Response is neither array nor object, returning empty');
+                        console.log('[SHUTTLE EMPLOYEES] ❌ Response is neither array nor object (type:', typeof parsed, 'value:', parsed, ')');
                         return res.json({ result: 'success', data: [] });
                     }
                 } catch (parseError) {
-                    console.error('[SHUTTLE EMPLOYEES] JSON parse error:', parseError.message);
-                    console.log('[SHUTTLE EMPLOYEES] Attempting fallback parse...');
+                    console.error('[SHUTTLE EMPLOYEES] ❌ JSON parse error:', parseError.message);
+                    console.log('[SHUTTLE EMPLOYEES] Attempting fallback parse on body of length:', body.length);
                     const fallbackData = parseJsonStringArray(body);
-                    console.log('[SHUTTLE EMPLOYEES] Fallback data length:', fallbackData.length);
+                    console.log('[SHUTTLE EMPLOYEES] ⚠️ Fallback parse returned', fallbackData.length, 'items');
+                    if (fallbackData.length === 0) {
+                        console.warn('[SHUTTLE EMPLOYEES] ⚠️ EMPTY FALLBACK DATA - Google Apps Script might be returning empty or malformed response');
+                        console.warn('[SHUTTLE EMPLOYEES] Raw body for debugging:', body);
+                    }
                     return res.json({ result: 'success', data: fallbackData });
                 }
             } catch (error) {
