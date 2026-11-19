@@ -8847,11 +8847,9 @@ app.post(
             // Store encrypted password in database
             await passwordResetService.storeEncryptedPassword(request.id, password);
 
-            // Update status to SUCCESS - password is stored in database
-            // For Windows integration, optionally send to Google Sheets
-            // But the password is already encrypted and stored in database
-            
-            await passwordResetService.updateWindowsStatus(request.id, 'SUCCESS', 'Password encrypted and stored in database');
+            // Set windows_update_status to PENDING so AD server can pick it up
+            // Don't mark as SUCCESS until AD server actually processes the request
+            await passwordResetService.updateWindowsStatus(request.id, 'PENDING', 'Password encrypted and stored - waiting for AD server');
 
             return res.json({ 
                 requestId: request.id,
