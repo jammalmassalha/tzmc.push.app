@@ -406,21 +406,24 @@ class PasswordResetService {
     async getNewRequests(limit = 50, offset = 0) {
         const sql = `
             SELECT 
-                id,
-                user_id,
-                request_type,
-                status,
-                birth_year,
-                windows_update_status,
-                new_password,
-                created_at,
-                expires_at,
-                attempt_count
-            FROM password_reset_requests
-            WHERE status = 'VERIFIED'
-            AND (windows_update_status IS NULL OR windows_update_status IN ('FAILED', 'PENDING'))
-            AND (expires_at IS NULL OR expires_at > NOW())
-            ORDER BY created_at ASC
+                prr.id,
+                prr.user_id,
+                prr.request_type,
+                prr.status,
+                prr.birth_year,
+                prr.windows_update_status,
+                prr.new_password_encrypted,
+                prr.created_at,
+                prr.expires_at,
+                prr.attempt_count,
+                s.UserName,
+                s.FullName
+            FROM password_reset_requests prr
+            LEFT JOIN Subscribe s ON s.User COLLATE utf8mb4_unicode_ci = prr.user_id COLLATE utf8mb4_unicode_ci
+            WHERE prr.status = 'VERIFIED'
+            AND (prr.windows_update_status IS NULL OR prr.windows_update_status IN ('FAILED', 'PENDING'))
+            AND (prr.expires_at IS NULL OR prr.expires_at > NOW())
+            ORDER BY prr.created_at ASC
             LIMIT ? OFFSET ?
         `;
         
