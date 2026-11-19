@@ -55,10 +55,10 @@ function doGet(e) {
       .setMimeType(ContentService.MimeType.JSON);
   }
 
-  if (e.parameters.emp != null && e.parameters.emp != '') {
+  if (e.parameter.emp != null && e.parameter.emp != '') {
     data = getWorker();
     return ContentService.createTextOutput(JSON.stringify(data));
-  } else if (e.parameters.park != null && e.parameters.park != '') {
+  } else if (e.parameter.park != null && e.parameter.park != '') {
     data = getParks();
     return ContentService.createTextOutput(JSON.stringify(data));
   }else if(e.parameter["entry.1035269960"] != null && e.parameter["entry.1035269960"] != ""){
