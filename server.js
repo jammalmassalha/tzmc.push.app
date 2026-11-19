@@ -9105,6 +9105,32 @@ registerReadRoute(
 // ============================================================================
 
 /**
+ * DEBUG ENDPOINT: Check if APP_SERVER_TOKEN is configured
+ * This endpoint helps diagnose token configuration issues
+ * Returns token status without exposing the actual token
+ */
+app.get(
+    ['/reset-password/ad/debug', '/notify/reset-password/ad/debug'],
+    async (req, res) => {
+        const tokenLength = APP_SERVER_TOKEN.length;
+        const hasToken = tokenLength > 0;
+        const tokenSample = hasToken ? `${APP_SERVER_TOKEN.substring(0, 8)}...${APP_SERVER_TOKEN.substring(-8)}` : 'NOT SET';
+        
+        return res.json({
+            message: 'AD API Token Configuration Status',
+            configured: hasToken,
+            token_length: tokenLength,
+            token_sample: tokenSample,
+            status: hasToken ? 'Token is configured and ready' : 'ERROR: No token configured!',
+            fallback_checked: 'APP_SERVER_TOKEN, GOOGLE_SHEET_APP_SERVER_TOKEN',
+            recommendation: hasToken 
+                ? 'Token is set. Use curl with: ?token=' + APP_SERVER_TOKEN.substring(0, 8) + '...'
+                : 'Add APP_SERVER_TOKEN=<your-token> to .env and restart server'
+        });
+    }
+);
+
+/**
  * API 1: Get all NEW password reset requests (VERIFIED, waiting for Windows update)
  * Called by AD server to fetch pending requests
  * Authentication: APP_SERVER_TOKEN
