@@ -44,30 +44,40 @@ If this entry is missing, the submit endpoint wasn't called or failed silently.
 
 ## Local Testing Setup
 
-### Problem: Flutter App Points to Production
+### ⚠️ Important: Localhost Only Works on Web/Emulator
 
-By default, the Flutter app is configured to call:
-- **Development config**: `https://tzmc.app/notify` (production backend)
-- **Production config**: `https://tzmc.app/notify` (production backend)
+The `developmentLocal` config uses `http://127.0.0.1:3000` which **only works on**:
+- Web browser (same machine)
+- Android emulator
+- iOS simulator
 
-This means when you test locally, the Flutter app calls the production server, not your local backend!
+**Physical iOS/Android devices CANNOT reach localhost (127.0.0.1).**
 
-### Solution: Use Local Development Configuration
+### For Physical Device Testing
 
-#### Step 1: Modify Flutter App Initialization
+Use the production backend URL:
+
+```dart
+Env.initialize(EnvironmentConfig.production);
+```
+
+This points to `https://tzmc.app/notify` which physical devices can reach.
+
+### For Web/Emulator Testing (Localhost)
+
+#### Step 1: Use Local Development Configuration
 
 In `flutter_app/lib/main.dart`, initialize with local backend:
 
 ```dart
-await HttpClient.create(),
-Env.initialize(EnvironmentConfig.developmentLocal),  // ← Use local config
+Env.initialize(EnvironmentConfig.developmentLocal);  // ← Use local config
 ```
 
 The local config is defined in `flutter_app/lib/core/config/environment.dart`:
 ```dart
 static const EnvironmentConfig developmentLocal = EnvironmentConfig(
   environment: Environment.development,
-  baseUrl: 'http://127.0.0.1:3000',  // ← Points to localhost
+  baseUrl: 'http://127.0.0.1:3000',  // ← Points to localhost (web/emulator only)
   enableLogging: true,
   enableAnalytics: false,
 );
@@ -82,12 +92,12 @@ npm install
 npm start  # or npm run dev
 ```
 
-#### Step 3: Run Flutter App
+#### Step 3: Run Flutter Web/Emulator
 
 Build and run the Flutter app pointing to your local backend:
 
 ```bash
-flutter run  # (web or mobile)
+flutter run  # (web or emulator)
 ```
 
 #### Step 4: Test the Full Workflow
