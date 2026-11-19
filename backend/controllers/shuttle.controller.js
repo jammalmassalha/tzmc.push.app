@@ -207,7 +207,9 @@ function registerShuttleController(app, deps = {}) {
                 // The 'user' parameter is passed but NOT used here - it's just for auth headers
                 const remoteUrl = buildShuttleUserOrdersUrl({ emp: '1', _ts: Date.now() });
                 
-                console.log('[SHUTTLE EMPLOYEES] ✓ Fetching full employee list from:', remoteUrl.substring(0, 80) + '...');
+                console.log('[SHUTTLE EMPLOYEES] ✓ Fetching full employee list');
+                console.log('[SHUTTLE EMPLOYEES] Remote URL (full):', remoteUrl);
+                console.log('[SHUTTLE EMPLOYEES] Remote URL (first 120 chars):', remoteUrl.substring(0, 120) + '...');
                 console.log('[SHUTTLE EMPLOYEES] For authorization validation');
                 
                 const response = await fetchWithRetry(
@@ -232,21 +234,30 @@ function registerShuttleController(app, deps = {}) {
                 }
                 const body = await response.text();
                 console.log('[SHUTTLE EMPLOYEES] ✓ Success, body length:', body.length);
+                console.log('[SHUTTLE EMPLOYEES] Raw response body (first 500 chars):', body.substring(0, 500));
                 
                 // Parse response - could be array of strings (employee list) or object (user orders)
                 try {
                     const parsed = JSON.parse(body);
+                    console.log('[SHUTTLE EMPLOYEES] Parsed JSON type:', Array.isArray(parsed) ? 'Array' : typeof parsed);
+                    console.log('[SHUTTLE EMPLOYEES] Parsed length:', Array.isArray(parsed) ? parsed.length : 'N/A');
                     if (Array.isArray(parsed)) {
+                        console.log('[SHUTTLE EMPLOYEES] First 3 items:', parsed.slice(0, 3));
                         return res.json({ result: 'success', data: parsed });
                     } else if (parsed && typeof parsed === 'object') {
                         // If it's an object (like orders response), return as-is
+                        console.log('[SHUTTLE EMPLOYEES] Returning object response:', Object.keys(parsed).join(', '));
                         return res.json(parsed);
                     } else {
+                        console.log('[SHUTTLE EMPLOYEES] Response is neither array nor object, returning empty');
                         return res.json({ result: 'success', data: [] });
                     }
                 } catch (parseError) {
                     console.error('[SHUTTLE EMPLOYEES] JSON parse error:', parseError.message);
-                    return res.json({ result: 'success', data: parseJsonStringArray(body) });
+                    console.log('[SHUTTLE EMPLOYEES] Attempting fallback parse...');
+                    const fallbackData = parseJsonStringArray(body);
+                    console.log('[SHUTTLE EMPLOYEES] Fallback data length:', fallbackData.length);
+                    return res.json({ result: 'success', data: fallbackData });
                 }
             } catch (error) {
                 const message = error && error.message ? error.message : 'Failed to load shuttle employees';
