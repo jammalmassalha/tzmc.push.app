@@ -17,7 +17,9 @@ class PasswordResetDemo {
 
   /// The submission is simulated on the web build only. Mobile releases
   /// perform the real reset.
-  static bool get isEnabled => kIsWeb;
+  /// 
+  /// Set to false to disable demo mode and use real backend for all requests.
+  static bool get isEnabled => false;
 
   /// Number of status polls before the simulated request reports completion.
   /// The screen polls every 5 seconds, so the wait is roughly ten seconds —
