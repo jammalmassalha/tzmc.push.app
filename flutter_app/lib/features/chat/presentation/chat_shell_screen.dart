@@ -87,9 +87,8 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     MainTab.chats,
     MainTab.groups,
     MainTab.helpdesk,
-    // Kept in the seed list so a deep link to /password-reset resolves to a
-    // real page index before the async permission refresh completes.
-    if (PasswordResetDemo.isEnabled) MainTab.passwordReset,
+    // Always show password reset - demo mode only affects submission behavior
+    MainTab.passwordReset,
   ];
 
   @override
@@ -876,9 +875,8 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       if (_canAccessShuttle) MainTab.shuttle,
       MainTab.helpdesk,
       if (_canAccessTicketManager) MainTab.ticketManager,
-      // The Windows password-reset bot is exposed on the web build, where the
-      // final submission is simulated rather than applied.
-      if (PasswordResetDemo.isEnabled) MainTab.passwordReset,
+      // Always show password reset - demo mode only affects submission behavior
+      MainTab.passwordReset,
       MainTab.accessibility,
       if (_canAccessAdminGroups) MainTab.adminGroups,
     ];
