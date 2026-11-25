@@ -49,15 +49,8 @@ enum MainTab {
   adminGroups
 }
 
-const List<String> _kHelpdeskAllowedUsers = [
-  '0546799693',
-  '0550000001',
-  '0505203520',
-];
-final Set<String> _kHelpdeskAllowedUsersNormalized =
-    _kHelpdeskAllowedUsers.map((value) => value.trim().toLowerCase()).toSet();
-
 /// Super-admin users who have access to the Admin Groups management tab.
+/// This is a separate permission from helpdesk ticket manager access.
 const List<String> _kSuperAdminUsers = ['0546799693'];
 final Set<String> _kSuperAdminUsersNormalized =
     _kSuperAdminUsers.map((value) => value.trim().toLowerCase()).toSet();
@@ -901,8 +894,20 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     }
     final normalizedUser = _normalizeUser(user);
 
-    final canAccessTicketManager =
-        _kHelpdeskAllowedUsersNormalized.contains(normalizedUser);
+    // Check if user has ticket manager access via helpdesk role (Admin or Editor)
+    bool canAccessTicketManager = false;
+    try {
+      final api = ref.read(chatApiServiceProvider);
+      final dashboard = await api.getHelpdeskDashboard(user);
+      if (dashboard.myRole != null) {
+        // User has Admin or Editor role in at least one department
+        canAccessTicketManager = dashboard.myRole!.role == HelpdeskRole.admin ||
+            dashboard.myRole!.role == HelpdeskRole.editor;
+      }
+    } catch (e, st) {
+      debugPrint('[ChatShellScreen] helpdesk permission check failed: $e\n$st');
+      canAccessTicketManager = false;
+    }
 
     final canAccessAdminGroups =
         _kSuperAdminUsersNormalized.contains(normalizedUser);
@@ -929,7 +934,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
         _currentTab = _visibleTabs.first;
       }
     });
-    unawaited(_saveCachedTabPermissions(normalizedUser, canAccessShuttle));
+    unawaited(_saveCachedTabPermissions(normalizedUser));
     _syncPageToCurrentTab();
   }
 
@@ -958,14 +963,11 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     }
   }
 
-  Future<void> _saveCachedTabPermissions(
-    String user,
-    bool canAccessShuttle,
-  ) async {
+  Future<void> _saveCachedTabPermissions(String user) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final permissions = <String>[
-        if (canAccessShuttle) 'shuttle',
+        if (_canAccessShuttle) 'shuttle',
         if (_canAccessTicketManager) 'ticket_manager',
         if (_canAccessAdminGroups) 'admin_groups',
       ];
