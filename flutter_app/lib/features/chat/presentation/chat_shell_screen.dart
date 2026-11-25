@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config/environment.dart';
 import '../../../core/api/chat_api_service.dart';
+import '../../../core/models/helpdesk_models.dart';
 import '../../../core/navigation/root_navigator.dart';
 import '../../../core/realtime/realtime_transport_service.dart';
 import '../../../core/services/accessibility_service.dart';
