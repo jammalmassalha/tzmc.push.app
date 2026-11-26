@@ -75,14 +75,26 @@ class PasswordResetService {
     async createRequest(userId, requestType, options = {}) {
         const expiresAt = new Date(Date.now() + (24 * 60 * 60 * 1000)); // 24 hours
         
-        const sql = `
-            INSERT INTO password_reset_requests 
-            (user_id, request_type, status, ip_address, user_agent, expires_at, attempt_count)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        `;
-        
         const connection = await this.pool.getConnection();
         try {
+            // Check for existing active (PENDING or VERIFIED) request
+            const checkSql = `
+                SELECT id FROM password_reset_requests 
+                WHERE user_id = ? AND request_type = ? AND status IN ('PENDING', 'VERIFIED')
+                LIMIT 1
+            `;
+            const [existing] = await connection.execute(checkSql, [userId, requestType]);
+            
+            if (existing.length > 0) {
+                throw new Error(`An active password reset request already exists for this user (ID: ${existing[0].id})`);
+            }
+            
+            const sql = `
+                INSERT INTO password_reset_requests 
+                (user_id, request_type, status, ip_address, user_agent, expires_at, attempt_count)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            `;
+            
             const [result] = await connection.execute(sql, [
                 userId,
                 requestType,
