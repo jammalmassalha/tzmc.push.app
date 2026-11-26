@@ -541,8 +541,10 @@ class PasswordResetService {
 
         const statusBefore = currentRequest.status;
 
-        // Allow updates if status is VERIFIED, IN_PROGRESS, or FAILED
-        // This allows AD server to retry after initial failures (e.g., password policy errors)
+        // Allow updates if windows_update_status is PENDING or FAILED
+        // This allows AD server to report on newly verified requests (status=VERIFIED)
+        // AND also report on completed requests (status=COMPLETED) when user set password
+        // AND also retry after failures (windows_update_status=FAILED)
         const sql = `
             UPDATE password_reset_requests 
             SET windows_update_status = ?,
@@ -550,7 +552,8 @@ class PasswordResetService {
                 windows_update_attempted_at = ?,
                 status = ?,
                 updated_at = NOW()
-            WHERE id = ? AND status IN ('VERIFIED', 'IN_PROGRESS', 'FAILED')
+            WHERE id = ? 
+              AND windows_update_status IN ('PENDING', 'FAILED')
         `;
         
         const connection = await this.pool.getConnection();
@@ -564,7 +567,7 @@ class PasswordResetService {
             ]);
 
             if (result[0].affectedRows === 0) {
-                throw new Error('Request not found or not in VERIFIED status with PENDING windows update. Status must be VERIFIED, IN_PROGRESS, or FAILED.');
+                throw new Error('Request not found or windows_update_status is not PENDING or FAILED. Only requests waiting for AD update can be updated.');
             }
 
             await this.logAudit(connection, requestId, 'update_status_from_ad', statusBefore, finalStatus, {
