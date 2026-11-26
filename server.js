@@ -8961,12 +8961,27 @@ registerReadRoute(
                 return res.json({ response: null, message: 'No active password reset request' });
             }
 
-            // Return database status directly (no Google Sheets dependency)
+            // Return database status and detailed response message
+            // If AD server reported an error, return the error message
+            // Otherwise, return the status value
+            let responseMessage = null;
+            if (request.windows_update_response) {
+                // AD server provided a detailed response (success or error message)
+                responseMessage = request.windows_update_response;
+            } else if (request.windows_update_status === 'SUCCESS' || request.status === 'COMPLETED') {
+                responseMessage = 'הסיסמה אופסה בהצלחה. ניתן להתחבר עם הסיסמה החדשה.';
+            } else if (request.windows_update_status === 'FAILED' || request.status === 'FAILED') {
+                responseMessage = 'אירעה שגיאה באיפוס הסיסמה. אנא פנה למחלקת מחשוב.';
+            } else if (request.windows_update_status === 'IN_PROGRESS') {
+                responseMessage = null; // Still processing
+            }
+
             return res.json({ 
-                response: request.windows_update_status || request.status,
+                response: responseMessage,
                 requestId: request.id,
                 status: request.status,
                 windowsStatus: request.windows_update_status,
+                windowsUpdateResponse: request.windows_update_response,
                 databaseEntry: {
                     id: request.id,
                     status: request.status,
