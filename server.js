@@ -72,6 +72,11 @@ const PASSWORD_RESET_ENCRYPTION_KEY = process.env.PASSWORD_RESET_ENCRYPTION_KEY 
     return crypto.randomBytes(32).toString('hex');
 })();
 const passwordResetService = new PasswordResetService(mysqlLogsService.pool, PASSWORD_RESET_ENCRYPTION_KEY);
+
+// Initialize Migration Runner
+const MigrationRunner = require('./backend/src/services/migration-runner');
+const migrationRunner = new MigrationRunner(mysqlLogsService.pool);
+
 const redisStateStorePromise = createRedisStateStoreFromEnv(process.env)
     .then((store) => {
         if (store && store.isEnabled) {
@@ -9772,6 +9777,20 @@ app.get('/notify/*splat', (req, res, next) => {
 
 httpServer.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
+    
+    // Run database migrations on startup
+    if (mysqlLogsService && mysqlLogsService.pool && migrationRunner) {
+        migrationRunner.runPendingMigrations()
+            .then((result) => {
+                if (!result.success) {
+                    console.error('[MIGRATIONS] Some migrations failed, server may not function correctly');
+                }
+            })
+            .catch((error) => {
+                console.error('[MIGRATIONS] Failed to run migrations:', error);
+            });
+    }
+    
     if (fcmSender.isFcmSenderConfigured()) {
         console.log('[FCM] Firebase Admin credentials detected — mobile (Android/iOS) push delivery is enabled.');
     } else {
