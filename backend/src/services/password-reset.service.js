@@ -564,7 +564,7 @@ class PasswordResetService {
             ]);
 
             if (result[0].affectedRows === 0) {
-                throw new Error('Request not found or not in a valid status for AD updates');
+                throw new Error('Request not found or not in VERIFIED status with PENDING windows update. Status must be VERIFIED, IN_PROGRESS, or FAILED.');
             }
 
             await this.logAudit(connection, requestId, 'update_status_from_ad', statusBefore, finalStatus, {
