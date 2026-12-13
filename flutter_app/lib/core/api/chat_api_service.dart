@@ -1068,6 +1068,71 @@ class ChatApiService {
     return data?.map((item) => item.toString().trim()).where((s) => s.isNotEmpty).toList() ?? [];
   }
 
+  Future<({List<ShuttleShiftOption> options, bool canManage})>
+      getShuttleShiftOptions(String user) async {
+    final normalizedUser = user.trim();
+    if (normalizedUser.isEmpty) {
+      throw ApiException('User is required for shuttle times request');
+    }
+
+    final response = await _client.post<Map<String, dynamic>>(
+      ApiEndpoints.shuttleShifts,
+      data: {
+        'user': normalizedUser,
+        '_ts': DateTime.now().millisecondsSinceEpoch.toString(),
+      },
+      retryOptions: const RetryOptions(retries: 1, timeout: Duration(seconds: 8)),
+    );
+    if (!response.isSuccessful) {
+      throw ApiException('Shuttle times request failed with ${response.statusCode}');
+    }
+
+    final body = response.data ?? const <String, dynamic>{};
+    if (body['result'] != 'success') {
+      throw ApiException(body['message']?.toString() ?? 'Failed to load shuttle times');
+    }
+    final options = (body['options'] as List? ?? const [])
+        .whereType<Map>()
+        .map((item) => ShuttleShiftOption.fromJson(
+              Map<String, dynamic>.from(item),
+            ))
+        .where((option) => option.label.isNotEmpty && option.submitValue.isNotEmpty)
+        .toList();
+    return (
+      options: options,
+      canManage: body['canManage'] == true,
+    );
+  }
+
+  Future<List<ShuttleShiftOption>> saveShuttleShiftOptions(
+    String user,
+    List<String> times,
+  ) async {
+    final normalizedUser = user.trim();
+    if (normalizedUser.isEmpty) {
+      throw ApiException('User is required to manage shuttle times');
+    }
+    final response = await _client.put<Map<String, dynamic>>(
+      ApiEndpoints.shuttleShifts,
+      data: {'user': normalizedUser, 'times': times},
+      retryOptions: const RetryOptions(retries: 1, timeout: Duration(seconds: 8)),
+    );
+    if (!response.isSuccessful) {
+      throw ApiException('Saving shuttle times failed with ${response.statusCode}');
+    }
+    final body = response.data ?? const <String, dynamic>{};
+    if (body['result'] != 'success') {
+      throw ApiException(body['message']?.toString() ?? 'Failed to save shuttle times');
+    }
+    return (body['options'] as List? ?? const [])
+        .whereType<Map>()
+        .map((item) => ShuttleShiftOption.fromJson(
+              Map<String, dynamic>.from(item),
+            ))
+        .where((option) => option.label.isNotEmpty && option.submitValue.isNotEmpty)
+        .toList();
+  }
+
   /// Submit shuttle order
   ///
   /// [user] is required for backend authorization when session cookies are not available.

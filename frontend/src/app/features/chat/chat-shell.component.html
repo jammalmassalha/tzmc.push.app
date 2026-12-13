@@ -69,6 +69,12 @@
         <span>ניהול מזכירויות מחלקתיות</span>
       </button>
     }
+    @if (store.canCurrentUserManageShuttleShiftOptions()) {
+      <button mat-menu-item role="menuitem" type="button" (click)="openShuttleShiftOptionsAdmin()">
+        <mat-icon>schedule</mat-icon>
+        <span>ניהול שעות ההסעה</span>
+      </button>
+    }
     <button mat-menu-item type="button" (click)="openCreateGroupDialog()">
       <mat-icon>group_add</mat-icon>
       <span>קבוצה חדשה</span>

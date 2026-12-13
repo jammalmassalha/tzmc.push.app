@@ -235,6 +235,19 @@ If `SHUTTLE_USER_ORDERS_URL` is not configured:
 - Flutter Service: `flutter_app/lib/core/api/chat_api_service.dart`
 - Flutter UI: `flutter_app/lib/features/shuttle/presentation/shuttle_screen.dart`
 
+## Managing Shuttle Departure Times
+
+Departure times are stored in the MySQL `shuttle_shift_options` table. On first
+startup, the server creates the table and seeds it with `05:00`, `06:00`,
+`12:00`, `14:00`, and `22:00`. Both Flutter and the web app load the options
+from `GET /shuttle/shifts` instead of maintaining separate lists.
+
+Administrators in `SUPER_ADMIN_USERS` can replace the ordered list through the
+shuttle-time management control in the app. Enter one `HH:mm` time per line;
+the server rejects invalid or duplicate times and requires at least one entry.
+Updates are saved transactionally. The Google Sheets submit value is generated
+with a leading apostrophe so the time remains text.
+
 ## Next Steps
 
 1. **Get your Google Apps Script ID** from your Google Drive

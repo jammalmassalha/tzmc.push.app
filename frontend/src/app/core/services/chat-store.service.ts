@@ -32,6 +32,7 @@ import {
   ChatApiService,
   HrActionOption,
   HrStepOption,
+  ShuttleShiftOption,
   ShuttleUserOrderPayload,
   UserPushSubscriptionPayload
 } from './chat-api.service';
@@ -115,13 +116,6 @@ const SHUTTLE_DAY_NAMES_BY_LANGUAGE: Record<ShuttleLanguage, readonly string[]> 
   he: ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'] as const,
   ru: ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'] as const
 };
-const SHUTTLE_SHIFT_OPTIONS = [
-  { label: '05:00', value: "'05:00" },
-  { label: '06:00', value: "'06:00" },
-  { label: '12:00', value: "'12:00" },
-  { label: '14:00', value: "'14:00" },
-  { label: '22:00', value: "'22:00" }
-] as const;
 const READ_RECEIPT_BATCH_SIZE = 80;
 const READ_RECEIPT_FLUSH_DEBOUNCE_MS = 900;
 const DELETED_MESSAGE_PLACEHOLDER = '🚫 הודעה זו נמחקה';
@@ -352,6 +346,8 @@ export class ChatStoreService {
   private readonly hrStateRevision = signal(0);
   private shuttleInitInFlight = false;
   private shuttleStationsCache: { at: number; items: string[] } = { at: 0, items: [] };
+  private shuttleShiftOptionsCache: { at: number; items: ShuttleShiftOption[] } = { at: 0, items: [] };
+  private readonly shuttleShiftOptionsCanManage = signal(false);
   private shuttleEmployeesCache: { at: number; items: string[] } = { at: 0, items: [] };
   private shuttleOperationsInitInFlight = false;
   private readonly shuttleOperationsOrders = signal<ShuttleOperationsOrderRecord[]>([]);
@@ -1362,6 +1358,15 @@ export class ChatStoreService {
     const normalizedUser = this.normalizeUser(this.currentUser() ?? '');
     if (!normalizedUser) return false;
     return this.badgeResetAllAdminUsersSet.has(normalizedUser);
+  }
+
+  canCurrentUserManageShuttleShiftOptions(): boolean {
+    return this.shuttleShiftOptionsCanManage();
+  }
+
+  async reloadShuttleShiftOptions(): Promise<void> {
+    this.shuttleShiftOptionsCache = { at: 0, items: [] };
+    await this.fetchShuttleShiftOptionsCached(true);
   }
 
   canCurrentUserBackupGroupsToDb(): boolean {
@@ -3201,6 +3206,15 @@ export class ChatStoreService {
     this.shuttleInitInFlight = true;
     try {
       try {
+        await this.fetchShuttleShiftOptionsCached();
+      } catch (error) {
+        this.sendShuttleSystemMessage(
+          this.shuttleText('לא ניתן לטעון את שעות ההסעה כרגע. נסה שוב מאוחר יותר.', 'Не удалось загрузить время трансфера. Попробуйте позже.'),
+          { recordType: 'shuttle-error' }
+        );
+        console.error('Failed to load shuttle shift options:', error);
+      }
+      try {
         await this.refreshShuttleOrdersFromRemote(user);
       } catch {
         // Keep shuttle room usable with locally cached orders.
@@ -3429,6 +3443,16 @@ export class ChatStoreService {
     }
 
     const picked = choices[pickedIndex];
+    try {
+      await this.fetchShuttleShiftOptionsCached();
+    } catch (error) {
+      this.sendShuttleSystemMessage(
+        this.shuttleText('לא ניתן לטעון את שעות ההסעה כרגע. נסה שוב.', 'Не удалось загрузить время трансфера. Попробуйте снова.'),
+        { recordType: 'shuttle-error' }
+      );
+      console.error('Failed to load shuttle shift options:', error);
+      return true;
+    }
     this.saveShuttleState(user, {
       awaiting: 'shift',
       draft: {
@@ -4177,6 +4201,25 @@ export class ChatStoreService {
     return [];
   }
 
+  private async fetchShuttleShiftOptionsCached(force = false): Promise<ShuttleShiftOption[]> {
+    const now = Date.now();
+    if (
+      !force &&
+      this.shuttleShiftOptionsCache.items.length &&
+      now - this.shuttleShiftOptionsCache.at < SHUTTLE_LIST_CACHE_TTL_MS
+    ) {
+      return this.shuttleShiftOptionsCache.items;
+    }
+
+    const response = await this.api.getShuttleShiftOptions();
+    this.shuttleShiftOptionsCanManage.set(response.canManage);
+    if (!response.options.length) {
+      throw new Error('No shuttle times are configured');
+    }
+    this.shuttleShiftOptionsCache = { at: now, items: response.options };
+    return response.options;
+  }
+
   private async fetchShuttleEmployeesCached(): Promise<string[]> {
     const now = Date.now();
     if (this.shuttleEmployeesCache.items.length && now - this.shuttleEmployeesCache.at < SHUTTLE_LIST_CACHE_TTL_MS) {
@@ -4214,10 +4257,10 @@ export class ChatStoreService {
   }
 
   private getShuttleShiftOptionsForDate(dateIso: string): ShuttleQuickPickerOption[] {
-    return SHUTTLE_SHIFT_OPTIONS.map((option) => ({
+    return this.shuttleShiftOptionsCache.items.map((option) => ({
       value: option.label,
       label: option.label,
-      submitValue: option.value,
+      submitValue: option.submitValue,
       disabled: this.shouldDisableShuttleShiftForDate(dateIso, option.label)
     }));
   }
@@ -4254,7 +4297,7 @@ export class ChatStoreService {
   }
 
   private getShuttleShiftPromptMessage(): string {
-    const lines = SHUTTLE_SHIFT_OPTIONS.map((shift, index) => `${index + 1}. ${shift.label}`);
+    const lines = this.shuttleShiftOptionsCache.items.map((shift, index) => `${index + 1}. ${shift.label}`);
     return [this.shuttleText('בחר משמרת (הסעה לעבודה):', 'Выберите смену (трансфер на работу):'), ...lines].join('\n');
   }
 
@@ -8332,6 +8375,8 @@ export class ChatStoreService {
     this.hrStepsCache = { at: 0, steps: [] };
     this.hrActionsCache = {};
     this.shuttleStationsCache = { at: 0, items: [] };
+    this.shuttleShiftOptionsCache = { at: 0, items: [] };
+    this.shuttleShiftOptionsCanManage.set(false);
     this.shuttleEmployeesCache = { at: 0, items: [] };
     this.shuttleOrdersSyncAt.delete(this.normalizeUser(user));
     this.shuttleOperationsOrders.set([]);
