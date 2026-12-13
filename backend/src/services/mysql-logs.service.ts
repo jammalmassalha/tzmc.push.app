@@ -3139,6 +3139,24 @@ export class MysqlLogsService {
     }
   }
 
+  async getSubscribeYearOfBirth(user: string): Promise<string> {
+    const key = String(user || '').trim();
+    if (!key) return '';
+    await this.ensureSubscribeTable();
+    try {
+      const [rows] = await this.pool.query<RowDataPacket[]>(
+        'SELECT `YearOfBirth` FROM `Subscribe` WHERE `User` = ? LIMIT 1',
+        [key]
+      );
+      if (!rows || rows.length === 0) return '';
+      const yearOfBirth = String(rows[0].YearOfBirth || '').trim();
+      return yearOfBirth;
+    } catch (err: unknown) {
+      console.error('[MYSQL] getSubscribeYearOfBirth error:', String((err as { message?: string }).message || ''));
+      return '';
+    }
+  }
+
   async getContacts(requestingUser?: string): Promise<any[]> {
     await this.ensureSubscribeTable();
     try {

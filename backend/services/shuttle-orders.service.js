@@ -92,12 +92,12 @@ async function getPendingShuttleOrders(dbPool, limit = 20) {
     SELECT * FROM shuttle_orders 
     WHERE sync_status IN ('PENDING', 'FAILED')
     ORDER BY id ASC 
-    LIMIT ?
+    LIMIT ${limit}
   `;
 
   const connection = await dbPool.getConnection();
   try {
-    const [orders] = await connection.execute(sql, [limit]);
+    const [orders] = await connection.execute(sql);
     return orders || [];
   } finally {
     connection.release();

@@ -75,14 +75,26 @@ class PasswordResetService {
     async createRequest(userId, requestType, options = {}) {
         const expiresAt = new Date(Date.now() + (24 * 60 * 60 * 1000)); // 24 hours
         
-        const sql = `
-            INSERT INTO password_reset_requests 
-            (user_id, request_type, status, ip_address, user_agent, expires_at, attempt_count)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        `;
-        
         const connection = await this.pool.getConnection();
         try {
+            // Check for existing active (PENDING or VERIFIED) request
+            const checkSql = `
+                SELECT id FROM password_reset_requests 
+                WHERE user_id = ? AND request_type = ? AND status IN ('PENDING', 'VERIFIED')
+                LIMIT 1
+            `;
+            const [existing] = await connection.execute(checkSql, [userId, requestType]);
+            
+            if (existing.length > 0) {
+                throw new Error(`An active password reset request already exists for this user (ID: ${existing[0].id})`);
+            }
+            
+            const sql = `
+                INSERT INTO password_reset_requests 
+                (user_id, request_type, status, ip_address, user_agent, expires_at, attempt_count)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            `;
+            
             const [result] = await connection.execute(sql, [
                 userId,
                 requestType,
@@ -183,16 +195,51 @@ class PasswordResetService {
         const sql = `
             UPDATE password_reset_requests 
             SET new_password_encrypted = ?,
-                status = 'COMPLETED'
+                status = 'COMPLETED',
+                password_set_at = NOW()
             WHERE id = ?
         `;
         
         const connection = await this.pool.getConnection();
         try {
-            await connection.execute(sql, [encryptedPassword, requestId]);
-            await this.logAudit(connection, requestId, 'store_password', 'VERIFIED', 'COMPLETED', {
+            console.log('[PASSWORD-RESET] storeEncryptedPassword START:', {
+                requestId,
+                passwordLength: newPassword.length,
+                encryptedLength: encryptedPassword.length
+            });
+
+            const result = await connection.execute(sql, [encryptedPassword, requestId]);
+            
+            console.log('[PASSWORD-RESET] storeEncryptedPassword RESULT:', {
+                requestId,
+                affectedRows: result[0].affectedRows,
+                changedRows: result[0].changedRows
+            });
+
+            if (result[0].affectedRows === 0) {
+                console.error('[PASSWORD-RESET] storeEncryptedPassword NO ROWS AFFECTED:', {
+                    requestId,
+                    sql,
+                    params: [encryptedPassword.substring(0, 20) + '...', requestId]
+                });
+                throw new Error(`No request found with ID ${requestId}`);
+            }
+
+            await this.logAudit(connection, requestId, 'store_encrypted_password', 'VERIFIED', 'COMPLETED', {
                 message: 'Password encrypted and stored'
             });
+
+            console.log('[PASSWORD-RESET] storeEncryptedPassword SUCCESS:', {
+                requestId,
+                status: 'COMPLETED'
+            });
+        } catch (err) {
+            console.error('[PASSWORD-RESET] storeEncryptedPassword ERROR:', {
+                requestId,
+                error: err.message,
+                stack: err.stack
+            });
+            throw err;
         } finally {
             connection.release();
         }
@@ -206,12 +253,21 @@ class PasswordResetService {
      * @returns {Promise<void>}
      */
     async updateWindowsStatus(requestId, status, response = null) {
+        // First get current status to avoid overwriting COMPLETED
+        const currentRequest = await this.getRequest(requestId);
+        if (!currentRequest) {
+            throw new Error(`Request ${requestId} not found`);
+        }
+        
+        // If status is already COMPLETED (password was submitted), don't revert it
+        const shouldPreserveStatus = currentRequest.status === 'COMPLETED';
+        
         const sql = `
             UPDATE password_reset_requests 
             SET windows_update_status = ?,
                 windows_update_response = ?,
-                windows_update_attempted_at = ?,
-                status = ?
+                windows_update_attempted_at = ?
+                ${!shouldPreserveStatus ? ', status = ?' : ''}
             WHERE id = ?
         `;
         
@@ -219,17 +275,16 @@ class PasswordResetService {
         
         const connection = await this.pool.getConnection();
         try {
-            await connection.execute(sql, [
-                status,
-                response,
-                new Date(),
-                finalStatus,
-                requestId
-            ]);
+            const params = shouldPreserveStatus 
+                ? [status, response, new Date(), requestId]
+                : [status, response, new Date(), finalStatus, requestId];
             
-            await this.logAudit(connection, requestId, 'update_windows_status', null, finalStatus, {
+            await connection.execute(sql, params);
+            
+            await this.logAudit(connection, requestId, 'update_windows_status', null, shouldPreserveStatus ? currentRequest.status : finalStatus, {
                 windowsStatus: status,
-                response
+                response,
+                preservedStatus: shouldPreserveStatus
             });
         } finally {
             connection.release();
@@ -421,16 +476,17 @@ class PasswordResetService {
                 s.FullName
             FROM password_reset_requests prr
             LEFT JOIN Subscribe s ON s.User COLLATE utf8mb4_unicode_ci = prr.user_id COLLATE utf8mb4_unicode_ci
-            WHERE prr.status = 'VERIFIED'
+            WHERE prr.status = 'COMPLETED'
+            AND prr.new_password_encrypted IS NOT NULL
             AND (prr.windows_update_status IS NULL OR prr.windows_update_status IN ('FAILED', 'PENDING'))
             AND (prr.expires_at IS NULL OR prr.expires_at > NOW())
             ORDER BY prr.created_at ASC
-            LIMIT ? OFFSET ?
+            LIMIT ${limit} OFFSET ${offset}
         `;
         
         const connection = await this.pool.getConnection();
         try {
-            const [rows] = await connection.execute(sql, [limit, offset]);
+            const [rows] = await connection.execute(sql);
             
             // Decrypt passwords and return with username from Subscribe table
             return rows.map(row => ({
@@ -458,7 +514,8 @@ class PasswordResetService {
         const sql = `
             SELECT COUNT(*) as count
             FROM password_reset_requests
-            WHERE status = 'VERIFIED'
+            WHERE status = 'COMPLETED'
+            AND new_password_encrypted IS NOT NULL
             AND (windows_update_status IS NULL OR windows_update_status IN ('FAILED', 'PENDING'))
             AND (expires_at IS NULL OR expires_at > NOW())
         `;
@@ -488,6 +545,18 @@ class PasswordResetService {
 
         const finalStatus = newStatus === 'SUCCESS' ? 'COMPLETED' : (newStatus === 'FAILED' ? 'FAILED' : 'IN_PROGRESS');
 
+        // Get current request to log status transition
+        const currentRequest = await this.getRequest(requestId);
+        if (!currentRequest) {
+            throw new Error('Request not found');
+        }
+
+        const statusBefore = currentRequest.status;
+
+        // Allow updates if windows_update_status is PENDING or FAILED
+        // This allows AD server to report on newly verified requests (status=VERIFIED)
+        // AND also report on completed requests (status=COMPLETED) when user set password
+        // AND also retry after failures (windows_update_status=FAILED)
         const sql = `
             UPDATE password_reset_requests 
             SET windows_update_status = ?,
@@ -495,7 +564,8 @@ class PasswordResetService {
                 windows_update_attempted_at = ?,
                 status = ?,
                 updated_at = NOW()
-            WHERE id = ? AND status = 'VERIFIED'
+            WHERE id = ? 
+              AND windows_update_status IN ('PENDING', 'FAILED')
         `;
         
         const connection = await this.pool.getConnection();
@@ -509,10 +579,10 @@ class PasswordResetService {
             ]);
 
             if (result[0].affectedRows === 0) {
-                throw new Error('Request not found or not in VERIFIED status');
+                throw new Error('Request not found or windows_update_status is not PENDING or FAILED. Only requests waiting for AD update can be updated.');
             }
 
-            await this.logAudit(connection, requestId, 'update_status_from_ad', 'VERIFIED', finalStatus, {
+            await this.logAudit(connection, requestId, 'update_status_from_ad', statusBefore, finalStatus, {
                 windowsStatus: newStatus,
                 response: options.response,
                 adServer: options.adServer || null

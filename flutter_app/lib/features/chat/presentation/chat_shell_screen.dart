@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config/environment.dart';
 import '../../../core/api/chat_api_service.dart';
+import '../../../core/models/helpdesk_models.dart';
 import '../../../core/navigation/root_navigator.dart';
 import '../../../core/realtime/realtime_transport_service.dart';
 import '../../../core/services/accessibility_service.dart';
@@ -49,15 +50,8 @@ enum MainTab {
   adminGroups
 }
 
-const List<String> _kHelpdeskAllowedUsers = [
-  '0546799693',
-  '0550000001',
-  '0505203520',
-];
-final Set<String> _kHelpdeskAllowedUsersNormalized =
-    _kHelpdeskAllowedUsers.map((value) => value.trim().toLowerCase()).toSet();
-
 /// Super-admin users who have access to the Admin Groups management tab.
+/// This is a separate permission from helpdesk ticket manager access.
 const List<String> _kSuperAdminUsers = ['0546799693'];
 final Set<String> _kSuperAdminUsersNormalized =
     _kSuperAdminUsers.map((value) => value.trim().toLowerCase()).toSet();
@@ -87,9 +81,8 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     MainTab.chats,
     MainTab.groups,
     MainTab.helpdesk,
-    // Kept in the seed list so a deep link to /password-reset resolves to a
-    // real page index before the async permission refresh completes.
-    if (PasswordResetDemo.isEnabled) MainTab.passwordReset,
+    // Always show password reset - demo mode only affects submission behavior
+    MainTab.passwordReset,
   ];
 
   @override
@@ -876,9 +869,8 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       if (_canAccessShuttle) MainTab.shuttle,
       MainTab.helpdesk,
       if (_canAccessTicketManager) MainTab.ticketManager,
-      // The Windows password-reset bot is exposed on the web build, where the
-      // final submission is simulated rather than applied.
-      if (PasswordResetDemo.isEnabled) MainTab.passwordReset,
+      // Always show password reset - demo mode only affects submission behavior
+      MainTab.passwordReset,
       MainTab.accessibility,
       if (_canAccessAdminGroups) MainTab.adminGroups,
     ];
@@ -903,8 +895,20 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     }
     final normalizedUser = _normalizeUser(user);
 
-    final canAccessTicketManager =
-        _kHelpdeskAllowedUsersNormalized.contains(normalizedUser);
+    // Check if user has ticket manager access via helpdesk role (Admin or Editor)
+    bool canAccessTicketManager = false;
+    try {
+      final api = ref.read(chatApiServiceProvider);
+      final dashboard = await api.getHelpdeskDashboard(user);
+      if (dashboard.myRole != null) {
+        // User has Admin or Editor role in at least one department
+        canAccessTicketManager = dashboard.myRole!.role == HelpdeskRole.admin ||
+            dashboard.myRole!.role == HelpdeskRole.editor;
+      }
+    } catch (e, st) {
+      debugPrint('[ChatShellScreen] helpdesk permission check failed: $e\n$st');
+      canAccessTicketManager = false;
+    }
 
     final canAccessAdminGroups =
         _kSuperAdminUsersNormalized.contains(normalizedUser);
@@ -931,7 +935,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
         _currentTab = _visibleTabs.first;
       }
     });
-    unawaited(_saveCachedTabPermissions(normalizedUser, canAccessShuttle));
+    unawaited(_saveCachedTabPermissions(normalizedUser));
     _syncPageToCurrentTab();
   }
 
@@ -960,14 +964,11 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     }
   }
 
-  Future<void> _saveCachedTabPermissions(
-    String user,
-    bool canAccessShuttle,
-  ) async {
+  Future<void> _saveCachedTabPermissions(String user) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final permissions = <String>[
-        if (canAccessShuttle) 'shuttle',
+        if (_canAccessShuttle) 'shuttle',
         if (_canAccessTicketManager) 'ticket_manager',
         if (_canAccessAdminGroups) 'admin_groups',
       ];

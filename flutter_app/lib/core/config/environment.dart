@@ -31,6 +31,15 @@ class EnvironmentConfig {
     this.enableAnalytics = false,
   });
 
+/// Development environment pointing to localhost for local testing (web/emulator only)
+/// Note: Physical devices cannot reach 127.0.0.1 and must use https://tzmc.app/notify
+  static const EnvironmentConfig developmentLocal = EnvironmentConfig(
+    environment: Environment.development,
+    baseUrl: 'http://127.0.0.1:3000',
+    enableLogging: true,
+    enableAnalytics: false,
+  );
+
   /// Development environment pointing to production backend (AWS EC2)
   static const EnvironmentConfig development = EnvironmentConfig(
     environment: Environment.development,

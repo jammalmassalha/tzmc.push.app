@@ -72,6 +72,11 @@ const PASSWORD_RESET_ENCRYPTION_KEY = process.env.PASSWORD_RESET_ENCRYPTION_KEY 
     return crypto.randomBytes(32).toString('hex');
 })();
 const passwordResetService = new PasswordResetService(mysqlLogsService.pool, PASSWORD_RESET_ENCRYPTION_KEY);
+
+// Initialize Migration Runner
+const MigrationRunner = require('./backend/src/services/migration-runner');
+const migrationRunner = new MigrationRunner(mysqlLogsService.pool);
+
 const redisStateStorePromise = createRedisStateStoreFromEnv(process.env)
     .then((store) => {
         if (store && store.isEnabled) {
@@ -8778,6 +8783,12 @@ app.post(
         try {
             const user = req.resolvedUser;
             const birthYear = String((req.body && req.body.birthYear) || '').trim();
+            
+            console.log('[RESET-PASSWORD/VERIFY-YEAR] Received request:', {
+                user,
+                birthYear
+            });
+            
             if (!user || !birthYear) {
                 return res.status(400).json({ error: 'Missing user or birthYear' });
             }
@@ -8795,10 +8806,39 @@ app.post(
             // Store the birth year
             await passwordResetService.storeBirthYear(request.id, birthYear);
 
-            // For database-only implementation (without Google Sheets):
-            // Simply accept the birth year and mark as verified
-            // Windows will handle actual password policy validation
-            await passwordResetService.verifyBirthYear(request.id, birthYear, birthYear);
+            // Verify birth year against Subscribe.YearOfBirth
+            const actualYearOfBirth = await mysqlLogsService.getSubscribeYearOfBirth(user);
+            console.log('[RESET-PASSWORD/VERIFY-YEAR] Verification:', {
+                user,
+                providedYear: birthYear,
+                actualYear: actualYearOfBirth,
+                match: birthYear === actualYearOfBirth
+            });
+
+            if (!actualYearOfBirth) {
+                console.error('[RESET-PASSWORD/VERIFY-YEAR] No YearOfBirth found for user:', user);
+                return res.status(400).json({ 
+                    verified: false,
+                    message: 'User not found or no birth year on record'
+                });
+            }
+
+            if (birthYear !== actualYearOfBirth) {
+                console.warn('[RESET-PASSWORD/VERIFY-YEAR] Birth year mismatch for user:', user);
+                await passwordResetService.updateWindowsStatus(
+                    request.id, 
+                    'FAILED', 
+                    `Birth year mismatch: provided ${birthYear}, actual ${actualYearOfBirth}`
+                );
+                return res.json({ 
+                    verified: false,
+                    message: 'Birth year does not match our records'
+                });
+            }
+
+            // Birth year matches - mark as verified
+            await passwordResetService.verifyBirthYear(request.id, birthYear, actualYearOfBirth);
+            console.log('[RESET-PASSWORD/VERIFY-YEAR] Birth year verified successfully for request:', request.id);
 
             return res.json({ 
                 verified: true,
@@ -8806,7 +8846,7 @@ app.post(
                 requestId: request.id
             });
         } catch (e) {
-            console.error('[RESET-PASSWORD/VERIFY-YEAR]', e);
+            console.error('[RESET-PASSWORD/VERIFY-YEAR] ERROR:', e.message, e.stack);
             res.status(500).json({ error: e.message });
         }
     }
@@ -8821,18 +8861,39 @@ app.post(
             const password = String((req.body && req.body.password) || '').trim();
             const requestId = req.body && req.body.requestId;
             
+            console.log('[RESET-PASSWORD/SUBMIT] ===== NEW REQUEST =====');
+            console.log('[RESET-PASSWORD/SUBMIT] Received request:', {
+                user,
+                passwordLength: password.length,
+                requestId,
+                resolvedUser: req.resolvedUser,
+                bodyUser: req.body?.user
+            });
+            
             if (!user || !password) {
+                console.error('[RESET-PASSWORD/SUBMIT] Missing user or password:', { user: !!user, password: !!password });
                 return res.status(400).json({ error: 'Missing user or password' });
             }
 
             // Get or create reset request
+            // First try to find an active request (SUBMIT_PASSWORD or VERIFY_YEAR)
+            console.log('[RESET-PASSWORD/SUBMIT] Looking for SUBMIT_PASSWORD request for user:', user);
             let request = await passwordResetService.getActiveRequest(user, 'SUBMIT_PASSWORD');
+            
+            if (!request) {
+                // Also check for VERIFY_YEAR requests - user might be completing the flow
+                console.log('[RESET-PASSWORD/SUBMIT] SUBMIT_PASSWORD not found, looking for VERIFY_YEAR request for user:', user);
+                request = await passwordResetService.getActiveRequest(user, 'VERIFY_YEAR');
+            }
+            
             if (!request && requestId) {
                 // If requestId provided, use it
+                console.log('[RESET-PASSWORD/SUBMIT] Neither request type found, trying requestId:', requestId);
                 request = await passwordResetService.getRequest(requestId);
             }
 
             if (!request) {
+                console.warn('[RESET-PASSWORD/SUBMIT] No existing request found, creating new SUBMIT_PASSWORD request for user:', user);
                 // Create new request (allow submit without verify for direct password change)
                 const newRequestId = await passwordResetService.createRequest(user, 'SUBMIT_PASSWORD', {
                     ipAddress: req.ip || req.connection.remoteAddress,
@@ -8844,14 +8905,25 @@ app.post(
                 request = await passwordResetService.getRequest(newRequestId);
             }
 
+            console.log('[RESET-PASSWORD/SUBMIT] Found/created request:', {
+                requestId: request.id,
+                requestType: request.request_type,
+                currentStatus: request.status,
+                userId: request.user_id
+            });
+
             // Store encrypted password in database
+            console.log('[RESET-PASSWORD/SUBMIT] Storing encrypted password for request:', request.id);
             await passwordResetService.storeEncryptedPassword(request.id, password);
 
-            // Update status to SUCCESS - password is stored in database
-            // For Windows integration, optionally send to Google Sheets
-            // But the password is already encrypted and stored in database
-            
-            await passwordResetService.updateWindowsStatus(request.id, 'SUCCESS', 'Password encrypted and stored in database');
+            console.log('[RESET-PASSWORD/SUBMIT] Password stored for request:', request.id);
+
+            // Set windows_update_status to PENDING so AD server can pick it up
+            // Don't mark as SUCCESS until AD server actually processes the request
+            console.log('[RESET-PASSWORD/SUBMIT] Updating windows_update_status to PENDING for request:', request.id);
+            await passwordResetService.updateWindowsStatus(request.id, 'PENDING', 'Password encrypted and stored - waiting for AD server');
+
+            console.log('[RESET-PASSWORD/SUBMIT] Status updated to PENDING for request:', request.id);
 
             return res.json({ 
                 requestId: request.id,
@@ -8860,7 +8932,12 @@ app.post(
                 databaseId: request.id
             });
         } catch (e) {
-            console.error('[RESET-PASSWORD/SUBMIT]', e);
+            console.error('[RESET-PASSWORD/SUBMIT] ===== ERROR =====');
+            console.error('[RESET-PASSWORD/SUBMIT] ERROR:', {
+                message: e.message,
+                stack: e.stack,
+                name: e.name
+            });
             res.status(500).json({ error: e.message });
         }
     }
@@ -8889,12 +8966,27 @@ registerReadRoute(
                 return res.json({ response: null, message: 'No active password reset request' });
             }
 
-            // Return database status directly (no Google Sheets dependency)
+            // Return database status and detailed response message
+            // If AD server reported an error, return the error message
+            // Otherwise, return the status value
+            let responseMessage = null;
+            if (request.windows_update_response) {
+                // AD server provided a detailed response (success or error message)
+                responseMessage = request.windows_update_response;
+            } else if (request.windows_update_status === 'SUCCESS' || request.status === 'COMPLETED') {
+                responseMessage = 'הסיסמה אופסה בהצלחה. ניתן להתחבר עם הסיסמה החדשה.';
+            } else if (request.windows_update_status === 'FAILED' || request.status === 'FAILED') {
+                responseMessage = 'אירעה שגיאה באיפוס הסיסמה. אנא פנה למחלקת מחשוב.';
+            } else if (request.windows_update_status === 'IN_PROGRESS') {
+                responseMessage = null; // Still processing
+            }
+
             return res.json({ 
-                response: request.windows_update_status || request.status,
+                response: responseMessage,
                 requestId: request.id,
                 status: request.status,
                 windowsStatus: request.windows_update_status,
+                windowsUpdateResponse: request.windows_update_response,
                 databaseEntry: {
                     id: request.id,
                     status: request.status,
@@ -9685,6 +9777,20 @@ app.get('/notify/*splat', (req, res, next) => {
 
 httpServer.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
+    
+    // Run database migrations on startup
+    if (mysqlLogsService && mysqlLogsService.pool && migrationRunner) {
+        migrationRunner.runPendingMigrations()
+            .then((result) => {
+                if (!result.success) {
+                    console.error('[MIGRATIONS] Some migrations failed, server may not function correctly');
+                }
+            })
+            .catch((error) => {
+                console.error('[MIGRATIONS] Failed to run migrations:', error);
+            });
+    }
+    
     if (fcmSender.isFcmSenderConfigured()) {
         console.log('[FCM] Firebase Admin credentials detected — mobile (Android/iOS) push delivery is enabled.');
     } else {
