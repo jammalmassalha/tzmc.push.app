@@ -93,7 +93,7 @@ concurrency:
 
 env:
   FLUTTER_VERSION: '3.47.2'
-  BUNDLE_ID: 'co.il.tzmc.tzmcPush'
+  BUNDLE_ID: 'co.il.tzmc.tzmcPushApp'
 
 jobs:
   build-ios:

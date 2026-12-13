@@ -10,7 +10,7 @@
     <string>manual</string>
     <key>provisioningProfiles</key>
     <dict>
-        <key>co.il.tzmc.tzmcPush</key>
+        <key>co.il.tzmc.tzmcPushApp</key>
         <string>TZMC_App_Store_Profile_TestFlight</string>
     </dict>
 </dict>
