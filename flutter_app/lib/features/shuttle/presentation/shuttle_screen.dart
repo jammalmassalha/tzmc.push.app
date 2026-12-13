@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/api/chat_api_service.dart';
 import '../../../core/models/api_payloads.dart';
+import '../../../core/models/chat_models.dart' show ShuttleShiftOption;
 import '../../../core/services/chat_store_service.dart';
 import '../../../core/utils/toast_utils.dart';
 import '../../../shared/theme/app_theme.dart';
@@ -52,17 +53,6 @@ const String shuttleStatusActiveValue = 'פעיל активный';
 /// `SHUTTLE_STATUS_CANCEL_VALUE` in the Angular store.
 const String shuttleStatusCancelValue = 'ביטול נסיעה отмена поезд';
 
-/// Time slots available as shuttle "shifts", mirroring `SHUTTLE_SHIFT_OPTIONS`
-/// in the Angular store. The submit value carries the leading apostrophe so
-/// the Google Sheet stores the value as text.
-const List<({String label, String submitValue})> shuttleShiftOptions = [
-  (label: '05:00', submitValue: "'05:00"),
-  (label: '06:00', submitValue: "'06:00"),
-  (label: '12:00', submitValue: "'12:00"),
-  (label: '14:00', submitValue: "'14:00"),
-  (label: '22:00', submitValue: "'22:00"),
-];
-
 // ---------------------------------------------------------------------------
 // Shuttle State
 // ---------------------------------------------------------------------------
@@ -70,6 +60,8 @@ const List<({String label, String submitValue})> shuttleShiftOptions = [
 /// Shuttle booking state
 class ShuttleState {
   final List<String> stations;
+  final List<ShuttleShiftOption> shiftOptions;
+  final bool canManageShiftOptions;
   final List<ShuttleUserOrderPayload> userOrders;
   final bool isLoading;
   final String? error;
@@ -85,6 +77,8 @@ class ShuttleState {
 
   const ShuttleState({
     this.stations = const [],
+    this.shiftOptions = const [],
+    this.canManageShiftOptions = false,
     this.userOrders = const [],
     this.isLoading = false,
     this.error,
@@ -97,6 +91,8 @@ class ShuttleState {
 
   ShuttleState copyWith({
     List<String>? stations,
+    List<ShuttleShiftOption>? shiftOptions,
+    bool? canManageShiftOptions,
     List<ShuttleUserOrderPayload>? userOrders,
     bool? isLoading,
     String? error,
@@ -111,6 +107,8 @@ class ShuttleState {
   }) {
     return ShuttleState(
       stations: stations ?? this.stations,
+      shiftOptions: shiftOptions ?? this.shiftOptions,
+      canManageShiftOptions: canManageShiftOptions ?? this.canManageShiftOptions,
       userOrders: userOrders ?? this.userOrders,
       isLoading: isLoading ?? this.isLoading,
       error: error,
@@ -183,21 +181,27 @@ class ShuttleNotifier extends Notifier<ShuttleState> {
 
     // Stale-while-revalidate: if we already have data, refresh silently in the
     // background without showing a full-screen loading indicator.
-    final hasData = state.stations.isNotEmpty || state.userOrders.isNotEmpty;
+    final hasData = state.stations.isNotEmpty ||
+        state.shiftOptions.isNotEmpty ||
+        state.userOrders.isNotEmpty;
     if (!hasData) {
       state = state.copyWith(isLoading: true, error: null);
     }
 
     try {
-      // Load stations and user orders in parallel
+      // Load stations, available times, and user orders in parallel.
       final results = await Future.wait([
         _api.getShuttleStations(_currentUser!),
+        _api.getShuttleShiftOptions(_currentUser!),
         _api.getShuttleUserOrders(_currentUser!),
       ]);
       
       state = state.copyWith(
         stations: results[0] as List<String>,
-        userOrders: results[1] as List<ShuttleUserOrderPayload>,
+        shiftOptions: (results[1] as ({List<ShuttleShiftOption> options, bool canManage})).options,
+        canManageShiftOptions:
+            (results[1] as ({List<ShuttleShiftOption> options, bool canManage})).canManage,
+        userOrders: results[2] as List<ShuttleUserOrderPayload>,
         isLoading: false,
       );
     } catch (e) {
@@ -625,13 +629,19 @@ class ShuttleNotifier extends Notifier<ShuttleState> {
   /// 60 minutes from now are returned as disabled.
   List<({String label, String submitValue, bool disabled})>
       getShiftOptionsForDate(DateTime? date) {
-    return shuttleShiftOptions.map((option) {
+    return state.shiftOptions.map((option) {
       return (
         label: option.label,
         submitValue: option.submitValue,
         disabled: _shouldDisableShiftForDate(date, option.label),
       );
     }).toList();
+  }
+
+  Future<void> saveShiftOptions(List<String> times) async {
+    if (_currentUser == null) throw StateError('User is required to manage shuttle times');
+    final options = await _api.saveShuttleShiftOptions(_currentUser!, times);
+    state = state.copyWith(shiftOptions: options);
   }
 
   bool _shouldDisableShiftForDate(DateTime? date, String shiftLabel) {
@@ -731,6 +741,94 @@ class _ShuttleScreenState extends ConsumerState<ShuttleScreen>
     }
   }
 
+  Future<void> _manageShiftOptions(ShuttleState state) async {
+    final controller = TextEditingController(
+      text: state.shiftOptions.map((option) => option.label).join('\n'),
+    );
+    var saving = false;
+    String? saveError;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('ניהול שעות ההסעה'),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('הזן שעה אחת בכל שורה בפורמט HH:mm. סדר השורות הוא סדר ההצגה.'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: controller,
+                  maxLines: 8,
+                  textDirection: ui.TextDirection.ltr,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    hintText: '05:00\n06:00\n12:00',
+                  ),
+                ),
+                if (saveError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    saveError!,
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dialogContext, false),
+              child: const Text('ביטול'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        saving = true;
+                        saveError = null;
+                      });
+                      try {
+                        final times = controller.text
+                            .split(RegExp(r'\r?\n'))
+                            .map((time) => time.trim())
+                            .where((time) => time.isNotEmpty)
+                            .toList();
+                        await ref.read(shuttleProvider.notifier).saveShiftOptions(times);
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext, true);
+                        }
+                      } catch (error) {
+                        setDialogState(() {
+                          saving = false;
+                          saveError = error.toString();
+                        });
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('שמירה'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('שעות ההסעה עודכנו')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(shuttleProvider);
@@ -782,6 +880,12 @@ class _ShuttleScreenState extends ConsumerState<ShuttleScreen>
                     : const Icon(Icons.refresh),
                 tooltip: notifier.text('רענן', 'Обновить'),
               ),
+              if (state.canManageShiftOptions)
+                IconButton(
+                  onPressed: () => _manageShiftOptions(state),
+                  icon: const Icon(Icons.schedule),
+                  tooltip: 'ניהול שעות ההסעה',
+                ),
               const SizedBox(width: 6),
               // Language toggle on the left in RTL (last child = left side)
               _LangToggle(

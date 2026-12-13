@@ -65,6 +65,26 @@ String? resolveChatRoomId({
 
 String normalizeChatId(String chatId) => chatId.trim().toLowerCase();
 
+class ShuttleShiftOption extends Equatable {
+  final String label;
+  final String submitValue;
+
+  const ShuttleShiftOption({
+    required this.label,
+    required this.submitValue,
+  });
+
+  factory ShuttleShiftOption.fromJson(Map<String, dynamic> json) {
+    return ShuttleShiftOption(
+      label: json['label']?.toString() ?? '',
+      submitValue: json['submitValue']?.toString() ?? '',
+    );
+  }
+
+  @override
+  List<Object?> get props => [label, submitValue];
+}
+
 /// Format-tolerant identity key for a user id / phone number, so `+972501234567`,
 /// `972501234567` and `0501234567` compare equal. Non-numeric ids (group ids,
 /// usernames) fall back to the lowercased, trimmed value.

@@ -53,6 +53,7 @@ import { ForwardMessageDialogComponent } from './dialogs/forward-message-dialog.
 import { HelpdeskTicketDialogComponent } from './dialogs/helpdesk-ticket-dialog.component';
 import { HelpdeskTicketDetailDialogComponent } from './dialogs/helpdesk-ticket-detail-dialog.component';
 import { HelpdeskUsersManagementDialogComponent } from './dialogs/helpdesk-users-management-dialog.component';
+import { ShuttleShiftOptionsAdminDialogComponent } from './dialogs/shuttle-shift-options-admin-dialog.component';
 
 type MessageRenderPart =
   | { kind: 'text'; text: string }
@@ -1022,6 +1023,22 @@ export class ChatShellComponent implements OnInit, OnDestroy, AfterViewInit {
     const popup = window.open(url, '_blank', 'noopener,noreferrer');
     if (!popup) {
       this.snackBar.open('לא ניתן לפתוח את מנהל המזכירויות כעת.', 'סגור', { duration: 2600 });
+    }
+  }
+
+  async openShuttleShiftOptionsAdmin(): Promise<void> {
+    const ref = this.dialog.open(ShuttleShiftOptionsAdminDialogComponent, {
+      width: 'min(90vw, 480px)',
+      maxWidth: '90vw'
+    });
+    const saved = await firstValueFrom(ref.afterClosed());
+    if (!saved) return;
+    try {
+      await this.store.reloadShuttleShiftOptions();
+      this.snackBar.open('שעות ההסעה עודכנו.', 'סגור', { duration: 2400 });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'רענון שעות ההסעה נכשל';
+      this.snackBar.open(message, 'סגור', { duration: 3000 });
     }
   }
 

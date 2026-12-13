@@ -26,8 +26,10 @@ const { registerFlutterPushRoutes } = require('./backend/routes/flutter-push.rou
 const { registerMessageController } = require('./backend/controllers/message.controller');
 const { registerShuttleController } = require('./backend/controllers/shuttle.controller');
 const { registerShuttleBookingRoutes } = require('./backend/controllers/shuttle-booking.controller');
+const { registerShuttleShiftOptionsRoutes } = require('./backend/controllers/shuttle-shift-options.controller');
 const { startShuttleSyncWorker } = require('./backend/workers/shuttle-sheet-sync.worker');
 const { initializeShuttleOrdersTable } = require('./backend/services/shuttle-orders.service');
+const { initializeShuttleShiftOptionsTable } = require('./backend/services/shuttle-shift-options.service');
 const { registerHelpdeskController } = require('./backend/controllers/helpdesk.controller');
 const { createAccreditationAgentController } = require('./backend/controllers/accreditation-agent.controller');
 const { extractUsersUploadIdentityCandidatesFromFiles } = require('./backend/utils/users-upload-identity');
@@ -8066,6 +8068,12 @@ registerShuttleController(app, {
     dbPool: mysqlLogsService && mysqlLogsService.pool ? mysqlLogsService.pool : null
 });
 
+registerShuttleShiftOptionsRoutes(app, {
+    dbPool: mysqlLogsService && mysqlLogsService.pool ? mysqlLogsService.pool : null,
+    requireAuthorizedUser,
+    adminUsers: ADMIN_SUPER_USER_SET
+});
+
 // Register new shuttle booking routes with Transactional Outbox pattern
 if (mysqlLogsService && mysqlLogsService.pool) {
     registerShuttleBookingRoutes(app, mysqlLogsService.pool);
@@ -9806,6 +9814,11 @@ httpServer.listen(PORT, () => {
 
     // Initialize Shuttle Orders with Transactional Outbox Pattern
     if (mysqlLogsService && mysqlLogsService.pool) {
+        initializeShuttleShiftOptionsTable(mysqlLogsService.pool)
+            .catch((error) => {
+                console.error('[ShuttleShiftOptions] Initialization failed:', error.message);
+            });
+
         initializeShuttleOrdersTable(mysqlLogsService.pool)
             .then(() => {
                 console.log('[ShuttleOrders] Database table initialized');
