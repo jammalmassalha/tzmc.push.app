@@ -186,6 +186,16 @@ export interface ShuttleUserOrderPayload {
   isOngoing?: boolean;
 }
 
+export interface ShuttleShiftOption {
+  label: string;
+  submitValue: string;
+}
+
+export interface ShuttleShiftOptionsResponse {
+  options: ShuttleShiftOption[];
+  canManage: boolean;
+}
+
 export interface UserPushSubscriptionPayload {
   endpoint?: string;
   expirationTime?: number | null;
@@ -1144,6 +1154,51 @@ export class ChatApiService {
     return Array.isArray(body?.data)
       ? body.data.map((item) => String(item ?? '').trim()).filter(Boolean)
       : [];
+  }
+
+  async getShuttleShiftOptions(): Promise<ShuttleShiftOptionsResponse> {
+    const params = new URLSearchParams({ _ts: String(Date.now()), 'ngsw-bypass': '1' });
+    const response = await this.fetchWithRetry(
+      `${this.notifyBaseUrl}/shuttle/shifts?${params.toString()}`,
+      { cache: 'no-store' },
+      { retries: 1, timeoutMs: 8000 }
+    );
+    const body = await response.json() as {
+      result?: string;
+      message?: string;
+      options?: ShuttleShiftOption[];
+      canManage?: boolean;
+    };
+    if (!response.ok || body.result !== 'success') {
+      throw new Error(String(body.message || 'Failed to load shuttle times'));
+    }
+    return {
+      options: Array.isArray(body.options) ? body.options : [],
+      canManage: body.canManage === true
+    };
+  }
+
+  async saveShuttleShiftOptions(user: string, times: string[]): Promise<ShuttleShiftOption[]> {
+    const normalizedUser = String(user || '').trim();
+    if (!normalizedUser) throw new Error('Authenticated user is required');
+    const response = await this.fetchWithRetry(
+      `${this.notifyBaseUrl}/shuttle/shifts`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user: normalizedUser, times })
+      },
+      { retries: 1, timeoutMs: 8000 }
+    );
+    const body = await response.json() as {
+      result?: string;
+      message?: string;
+      options?: ShuttleShiftOption[];
+    };
+    if (!response.ok || body.result !== 'success') {
+      throw new Error(String(body.message || 'Failed to save shuttle times'));
+    }
+    return Array.isArray(body.options) ? body.options : [];
   }
 
   async submitShuttleOrder(payload: ShuttleOrderSubmitPayload): Promise<void> {

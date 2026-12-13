@@ -106,6 +106,7 @@ class ApiEndpoints {
   static const String shuttleOperationsOrders = '/shuttle/orders/operations';
   static const String shuttleEmployees = '/shuttle/employees';
   static const String shuttleStations = '/shuttle/stations';
+  static const String shuttleShifts = '/shuttle/shifts';
 
   // Helpdesk
   static const String helpdesk = '/helpdesk';

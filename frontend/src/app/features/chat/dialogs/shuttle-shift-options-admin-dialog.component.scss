@@ -1,0 +1,29 @@
+.shift-options-dialog {
+  min-width: min(90vw, 420px);
+}
+
+h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+mat-dialog-content {
+  display: flex;
+  flex-direction: column;
+}
+
+mat-form-field {
+  width: 100%;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 120px;
+}
+
+.error {
+  color: var(--mat-sys-error, #b3261e);
+}

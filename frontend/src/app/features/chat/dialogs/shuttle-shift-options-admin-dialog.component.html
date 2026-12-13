@@ -1,0 +1,34 @@
+<div class="shift-options-dialog" dir="rtl">
+  <h2 mat-dialog-title>
+    <mat-icon>schedule</mat-icon>
+    ניהול שעות ההסעה
+  </h2>
+  <mat-dialog-content>
+    <p>הזן שעה אחת בכל שורה בפורמט HH:mm. סדר השורות הוא סדר ההצגה.</p>
+    @if (isLoading()) {
+      <div class="loading">
+        <mat-spinner diameter="28"></mat-spinner>
+        <span>טוען שעות...</span>
+      </div>
+    } @else {
+      <mat-form-field appearance="outline">
+        <mat-label>שעות זמינות</mat-label>
+        <textarea matInput [formControl]="times" rows="8" dir="ltr" placeholder="05:00&#10;06:00&#10;12:00"></textarea>
+      </mat-form-field>
+    }
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+  </mat-dialog-content>
+  <mat-dialog-actions align="end">
+    <button mat-button type="button" [disabled]="isSaving()" (click)="dialogRef.close()">ביטול</button>
+    <button mat-flat-button color="primary" type="button" [disabled]="isLoading() || isSaving()" (click)="save()">
+      @if (isSaving()) {
+        <mat-spinner diameter="18"></mat-spinner>
+      } @else {
+        <mat-icon>save</mat-icon>
+      }
+      שמירה
+    </button>
+  </mat-dialog-actions>
+</div>
