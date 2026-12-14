@@ -1208,7 +1208,7 @@ const AUTH_CODE_SMS_DESTINATION_OVERRIDES = (() => {
 })();
 // Static-password test users: these users bypass SMS and sheet verification entirely.
 // Their OTP is a fixed code that never changes, making them suitable for Apple review accounts.
-// Configure via env: AUTH_CODE_STATIC_USERS=0500000001:123456,0500000002:654321
+// Configure via env: AUTH_CODE_STATIC_USERS=<review-phone>:<unique-six-digit-code>
 // Each entry is phone:code separated by commas.
 const AUTH_CODE_STATIC_USERS = (() => {
     const map = new Map();
