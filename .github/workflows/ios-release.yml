@@ -26,6 +26,10 @@ name: iOS Release Build
 #  APPLE_TEAM_ID
 #      Your 10-character Apple Developer Team ID, found at
 #      https://developer.apple.com/account → Membership → Team ID
+#      All signing assets must belong to this same team. After changing teams,
+#      replace P12_BASE64 with a new Apple Distribution certificate/private key
+#      and MOBILEPROVISION_BASE64 with a new App Store profile for this team
+#      and bundle ID co.il.tzmc.tzmcPushApp.
 #
 #  GOOGLE_SERVICE_INFO_PLIST_BASE64   (optional but required for FCM)
 #      GoogleService-Info.plist from the Firebase console, base64-encoded:
@@ -129,10 +133,15 @@ jobs:
         env:
           P12_BASE64: ${{ secrets.P12_BASE64 }}
           P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           KEYCHAIN_PASSWORD_SECRET: ${{ secrets.KEYCHAIN_PASSWORD }}
         run: |
           if [ -z "${P12_BASE64:-}" ]; then
             echo "::error::P12_BASE64 secret is not set."
+            exit 1
+          fi
+          if [ -z "${APPLE_TEAM_ID:-}" ]; then
+            echo "::error::APPLE_TEAM_ID secret is not set."
             exit 1
           fi
 
@@ -154,6 +163,17 @@ jobs:
             -t cert \
             -f pkcs12 \
             -k "$KEYCHAIN_PATH"
+
+          CERTIFICATE_TEAM_ID=$(
+            openssl pkcs12 -in "$CERT_PATH" -clcerts -nokeys \
+              -passin env:P12_PASSWORD 2>/dev/null \
+              | openssl x509 -noout -subject -nameopt RFC2253 \
+              | sed -n 's/.*OU=\([^,]*\).*/\1/p'
+          )
+          if [ "$CERTIFICATE_TEAM_ID" != "$APPLE_TEAM_ID" ]; then
+            echo "::error::The Apple Distribution certificate belongs to team '${CERTIFICATE_TEAM_ID:-unknown}', but APPLE_TEAM_ID is '$APPLE_TEAM_ID'. Replace P12_BASE64 and P12_PASSWORD with a certificate exported from the new team."
+            exit 1
+          fi
           security list-keychain -d user -s "$KEYCHAIN_PATH"
           security set-key-partition-list \
             -S apple-tool:,apple:,codesign: \
@@ -168,6 +188,7 @@ jobs:
       - name: Install provisioning profile
         env:
           PROFILE_BASE64: ${{ secrets.MOBILEPROVISION_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           if [ -z "${PROFILE_BASE64:-}" ]; then
             echo "::error::MOBILEPROVISION_BASE64 secret is not set."
@@ -190,6 +211,14 @@ jobs:
             plutil -extract Name raw -o - "$PROFILE_PLIST" 2>/dev/null \
               || /usr/libexec/PlistBuddy -c "Print :Name" "$PROFILE_PLIST"
           )
+          PROFILE_TEAM_ID=$(
+            plutil -extract TeamIdentifier.0 raw -o - "$PROFILE_PLIST" 2>/dev/null \
+              || /usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" "$PROFILE_PLIST"
+          )
+          if [ "$PROFILE_TEAM_ID" != "$APPLE_TEAM_ID" ]; then
+            echo "::error::Provisioning profile '$PROFILE_NAME' belongs to team '$PROFILE_TEAM_ID', but APPLE_TEAM_ID is '$APPLE_TEAM_ID'. Create/download a new App Store provisioning profile for co.il.tzmc.tzmcPushApp under the new team, then replace MOBILEPROVISION_BASE64."
+            exit 1
+          fi
           GET_TASK_ALLOW=$(
             plutil -extract Entitlements.get-task-allow raw -o - "$PROFILE_PLIST" 2>/dev/null \
               || /usr/libexec/PlistBuddy -c "Print :Entitlements:get-task-allow" "$PROFILE_PLIST" 2>/dev/null \
