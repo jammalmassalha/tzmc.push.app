@@ -144,6 +144,10 @@ jobs:
             echo "::error::APPLE_TEAM_ID secret is not set."
             exit 1
           fi
+          if ! [[ "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]; then
+            echo "::error::APPLE_TEAM_ID must be the 10-character Apple Developer Team ID (for the new team, S4C39HL9J7)."
+            exit 1
+          fi
 
           CERT_PATH="$RUNNER_TEMP/distribution.p12"
           KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
