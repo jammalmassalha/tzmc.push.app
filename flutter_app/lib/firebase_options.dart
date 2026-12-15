@@ -61,7 +61,7 @@ class DefaultFirebaseOptions {
 
   /// iOS app — values mirror `flutter_app/GoogleService-Info.plist`
   /// (Firebase console → Project settings → Your apps → iOS app
-  /// `co.il.tzmc.tzmcPush`). Both `apiKey` and `appId` MUST be the
+  /// `co.il.tzmc.tzmcPushApp`). Both `apiKey` and `appId` MUST be the
   /// iOS-specific ones: reusing the Android values causes Firebase to
   /// initialise against the wrong app on iOS, which silently breaks the
   /// APNs↔FCM token handshake and prevents push notifications from being
