@@ -85,6 +85,12 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     MainTab.passwordReset,
   ];
 
+  List<MainTab> get _navigationTabs =>
+      _visibleTabs
+          .where((tab) =>
+              tab != MainTab.accessibility && tab != MainTab.adminGroups)
+          .toList();
+
   @override
   void initState() {
     super.initState();
@@ -331,6 +337,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
 
   Scaffold _buildMobileScaffold(MainTab currentTab) {
     final theme = Theme.of(context);
+    final navigationTabs = _navigationTabs;
     return Scaffold(
       appBar: _buildAppBar(currentTab),
       body: PageView(
@@ -345,7 +352,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       ),
       // Flat M3 navigation bar: a hairline instead of a drop shadow marks
       // the boundary with the content above it.
-      bottomNavigationBar: _visibleTabs.length < 2
+      bottomNavigationBar: navigationTabs.length < 2
           ? null
           : DecoratedBox(
               decoration: BoxDecoration(
@@ -355,14 +362,14 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
               ),
               child: NavigationBar(
                 selectedIndex: () {
-                  final idx = _visibleTabs.indexOf(currentTab);
-                  return idx < 0 ? 0 : idx;
+                  final idx = navigationTabs.indexOf(currentTab);
+                  return idx < 0 ? null : idx;
                 }(),
                 onDestinationSelected: (index) {
-                  if (index < 0 || index >= _visibleTabs.length) return;
-                  _selectTab(_visibleTabs[index]);
+                  if (index < 0 || index >= navigationTabs.length) return;
+                  _selectTab(navigationTabs[index]);
                 },
-                destinations: _visibleTabs.map(_buildNavDestination).toList(),
+                destinations: navigationTabs.map(_buildNavDestination).toList(),
               ),
             ),
     );
@@ -450,6 +457,12 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
               case 'settings':
                 _handleOpenSettings();
                 break;
+              case 'accessibility':
+                _selectTab(MainTab.accessibility);
+                break;
+              case 'admin_groups':
+                _selectTab(MainTab.adminGroups);
+                break;
               case 'accreditation':
                 _handleOpenAccreditationAgent();
                 break;
@@ -479,6 +492,27 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
                 ],
               ),
             ),
+            const PopupMenuItem(
+              value: 'accessibility',
+              child: Row(
+                children: [
+                  Icon(Icons.accessibility_new_outlined, size: 20),
+                  SizedBox(width: 12),
+                  Text('נגישות'),
+                ],
+              ),
+            ),
+            if (_canAccessAdminGroups && !isRestricted)
+              const PopupMenuItem(
+                value: 'admin_groups',
+                child: Row(
+                  children: [
+                    Icon(Icons.admin_panel_settings_outlined, size: 20),
+                    SizedBox(width: 12),
+                    Text('ניהול קבוצות'),
+                  ],
+                ),
+              ),
             const PopupMenuItem(
               value: 'settings',
               child: Row(
@@ -529,13 +563,13 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
 
   Widget _buildDesktopNavigationRail(MainTab currentTab) {
     final theme = Theme.of(context);
+    final navigationTabs = _navigationTabs;
     return NavigationRail(
       extended: false,
       minWidth: 88,
-      selectedIndex: () {
-        final idx = _visibleTabs.indexOf(currentTab);
-        return idx < 0 ? 0 : idx;
-      }(),
+      selectedIndex: navigationTabs.contains(currentTab)
+          ? navigationTabs.indexOf(currentTab)
+          : null,
       groupAlignment: -1,
       backgroundColor: theme.colorScheme.surfaceContainerLow,
       leading: Padding(
@@ -570,11 +604,11 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
         ),
       ),
       onDestinationSelected: (index) {
-        if (index < 0 || index >= _visibleTabs.length) return;
-        final nextTab = _visibleTabs[index];
+        if (index < 0 || index >= navigationTabs.length) return;
+        final nextTab = navigationTabs[index];
         _selectTab(nextTab);
       },
-      destinations: _visibleTabs
+      destinations: navigationTabs
           .map(
             (tab) => NavigationRailDestination(
               icon: Icon(_navIcon(tab)),
