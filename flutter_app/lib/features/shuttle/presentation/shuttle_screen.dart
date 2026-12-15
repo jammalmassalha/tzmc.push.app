@@ -1085,7 +1085,10 @@ class _BookingSheet extends ConsumerWidget {
     // Auto-close when submission completes (step returns to menu)
     ref.listen<ShuttleState>(shuttleProvider, (_, next) {
       if (next.currentStep == ShuttleBookingStep.menu && !next.isLoading) {
-        if (context.mounted) Navigator.of(context).pop();
+        final route = ModalRoute.of(context);
+        if (context.mounted && route?.isCurrent == true) {
+          Navigator.of(context).pop();
+        }
       }
     });
 
