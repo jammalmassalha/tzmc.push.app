@@ -68,7 +68,7 @@ class DefaultFirebaseOptions {
   /// delivered to the device.
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyCGz8PwvISUzBP_fa7hMCEvVyMLvH3vJ2k',
-    appId: '1:917008922776:ios:3a37dd251f7bcb21f0f8ed',
+    appId: '1:917008922776:ios:d64c6f3a9cd99536f0f8ed',
     messagingSenderId: '917008922776',
     projectId: 'tzmc-notifications',
     storageBucket: 'tzmc-notifications.firebasestorage.app',
