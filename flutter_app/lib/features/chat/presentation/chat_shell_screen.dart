@@ -363,7 +363,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
               child: NavigationBar(
                 selectedIndex: () {
                   final idx = navigationTabs.indexOf(currentTab);
-                  return idx < 0 ? null : idx;
+                  return idx < 0 ? 0 : idx;
                 }(),
                 onDestinationSelected: (index) {
                   if (index < 0 || index >= navigationTabs.length) return;
