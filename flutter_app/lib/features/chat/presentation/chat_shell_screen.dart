@@ -29,6 +29,7 @@ import '../../shuttle/presentation/shuttle_screen.dart';
 import '../../admin/presentation/admin_groups_screen.dart';
 import '../../admin/presentation/admin_secretaries_screen.dart';
 import '../../accreditation_agent/presentation/accreditation_agent_screen.dart';
+import '../../scanner/scanner_models.dart';
 import '../../scanner/scanner_screen.dart';
 import '../../../core/utils/toast_utils.dart';
 import '../../../shared/theme/app_theme.dart';
