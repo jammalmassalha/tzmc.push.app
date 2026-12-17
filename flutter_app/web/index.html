@@ -255,6 +255,43 @@
       measurementId: 'G-8FLBFBWH6Y'
     });
   </script>
+  <!-- Tesseract.js performs OCR in the browser. Image bytes are processed
+       locally and are not uploaded; the engine and English model load on demand. -->
+  <script>
+    function loadTesseract() {
+      if (window.Tesseract) return Promise.resolve();
+      return new Promise(function (resolve, reject) {
+        var script = document.createElement('script');
+        script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
+        script.onload = resolve;
+        script.onerror = function () {
+          reject(new Error('Could not load the local OCR engine.'));
+        };
+        document.head.appendChild(script);
+      });
+    }
+
+    window.tzmcRecognizeText = async function (base64Image) {
+      await loadTesseract();
+
+      const binary = atob(base64Image);
+      const bytes = Uint8Array.from(binary, function (character) {
+        return character.charCodeAt(0);
+      });
+      const image = new Blob([bytes]);
+      const worker = await Tesseract.createWorker('eng', 1, {
+        workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',
+        corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',
+        langPath: 'https://tessdata.projectnaptha.com/4.0.0',
+      });
+      try {
+        const result = await worker.recognize(image);
+        return result.data.text;
+      } finally {
+        await worker.terminate();
+      }
+    };
+  </script>
 </head>
 <body>
   <div id="boot-splash"><div class="bar"></div></div>

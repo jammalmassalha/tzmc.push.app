@@ -29,6 +29,7 @@ import '../../shuttle/presentation/shuttle_screen.dart';
 import '../../admin/presentation/admin_groups_screen.dart';
 import '../../admin/presentation/admin_secretaries_screen.dart';
 import '../../accreditation_agent/presentation/accreditation_agent_screen.dart';
+import '../../scanner/scanner_screen.dart';
 import '../../../core/utils/toast_utils.dart';
 import '../../../shared/theme/app_theme.dart';
 import 'chat_list_screen.dart';
@@ -39,6 +40,7 @@ import 'pending_approval_screen.dart';
 
 /// Main tab enumeration
 enum MainTab {
+  adminDashboard,
   chats,
   groups,
   shuttle,
@@ -77,6 +79,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
   bool _canAccessShuttle = false;
   bool _canAccessTicketManager = false;
   bool _canAccessAdminGroups = false;
+  late bool _isDefaultLandingRequest;
   List<MainTab> _visibleTabs = [
     MainTab.chats,
     MainTab.groups,
@@ -95,6 +98,9 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final initialPath = AppRoutes.normalizePath(widget.initialPath);
+    _isDefaultLandingRequest =
+        initialPath == AppRoutes.home || initialPath == AppRoutes.chatList;
     _currentTab = _tabForPath(widget.initialPath);
     // Start the PageView at the correct tab immediately so there is no
     // visible flash of the chats page while _refreshTabPermissions() completes
@@ -454,6 +460,9 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
               case 'fullsync':
                 _handleFullSync();
                 break;
+              case 'scanner':
+                _handleOpenScanner();
+                break;
               case 'settings':
                 _handleOpenSettings();
                 break;
@@ -489,6 +498,16 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
                   Icon(Icons.sync, size: 20),
                   SizedBox(width: 12),
                   Text('סנכרון הודעות'),
+                ],
+              ),
+            ),
+            const PopupMenuItem(
+              value: 'scanner',
+              child: Row(
+                children: [
+                  Icon(Icons.qr_code_scanner, size: 20),
+                  SizedBox(width: 12),
+                  Text('סריקת ברקוד וזיהוי טקסט'),
                 ],
               ),
             ),
@@ -627,6 +646,8 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     switch (tab) {
       case MainTab.chats:
         return Icons.chat_bubble_outline;
+      case MainTab.adminDashboard:
+        return Icons.dashboard_outlined;
       case MainTab.groups:
         return Icons.group_outlined;
       case MainTab.shuttle:
@@ -650,6 +671,8 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     switch (tab) {
       case MainTab.chats:
         return Icons.chat_bubble;
+      case MainTab.adminDashboard:
+        return Icons.dashboard;
       case MainTab.groups:
         return Icons.group;
       case MainTab.shuttle:
@@ -804,6 +827,8 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
 
   Widget _buildTabBody(MainTab tab) {
     switch (tab) {
+      case MainTab.adminDashboard:
+        return _buildAdminDashboard();
       case MainTab.chats:
         return _buildChatsTab();
       case MainTab.groups:
@@ -836,6 +861,8 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
 
   String _navLabel(MainTab tab) {
     switch (tab) {
+      case MainTab.adminDashboard:
+        return 'ראשי';
       case MainTab.chats:
         return 'צ\'אטים';
       case MainTab.groups:
@@ -881,6 +908,97 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     return const AdminGroupsScreen();
   }
 
+  Widget _buildAdminDashboard() {
+    final roles = <String>[
+      if (_canAccessAdminGroups) 'סופר־אדמין',
+      if (_canAccessTicketManager) 'מנהל/עורך Helpdesk',
+    ];
+    final modules = <_AdminModuleCardData>[
+      _AdminModuleCardData(
+        title: 'צ׳אטים',
+        subtitle: 'שיחות ועדכונים ארגוניים',
+        icon: Icons.chat_bubble_outline,
+        onTap: () => _selectTab(MainTab.chats),
+      ),
+      _AdminModuleCardData(
+        title: 'קבוצות',
+        subtitle: 'שיחות וקבוצות עבודה',
+        icon: Icons.groups_outlined,
+        onTap: () => _selectTab(MainTab.groups),
+      ),
+      _AdminModuleCardData(
+        title: 'מוקד תמיכה',
+        subtitle: 'פתיחת קריאות ומעקב',
+        icon: Icons.support_agent_outlined,
+        onTap: () => _selectTab(MainTab.helpdesk),
+      ),
+      if (_canAccessTicketManager)
+        _AdminModuleCardData(
+          title: 'ניהול קריאות',
+          subtitle: 'ניהול קריאות לפי ההרשאות שלך',
+          icon: Icons.manage_accounts_outlined,
+          onTap: () => _selectTab(MainTab.ticketManager),
+        ),
+      if (_canAccessShuttle)
+        _AdminModuleCardData(
+          title: 'הסעות',
+          subtitle: 'הזמנות והזמנים הזמינים',
+          icon: Icons.directions_bus_outlined,
+          onTap: () => _selectTab(MainTab.shuttle),
+        ),
+      _AdminModuleCardData(
+        title: 'איפוס סיסמה',
+        subtitle: 'סיוע בתהליך איפוס הסיסמה',
+        icon: Icons.lock_reset_outlined,
+        onTap: () => _selectTab(MainTab.passwordReset),
+      ),
+      if (_canAccessAdminGroups)
+        _AdminModuleCardData(
+          title: 'ניהול קבוצות',
+          subtitle: 'ניהול קבוצות והרשאות',
+          icon: Icons.admin_panel_settings_outlined,
+          onTap: () => _selectTab(MainTab.adminGroups),
+        ),
+      if (_canAccessAdminGroups)
+        _AdminModuleCardData(
+          title: 'ניהול מזכירויות',
+          subtitle: 'ניהול מזכירויות מחלקתיות',
+          icon: Icons.settings_phone_outlined,
+          onTap: _handleOpenSecretariesAdmin,
+        ),
+      _AdminModuleCardData(
+        title: 'סוכן אקרדיטציה',
+        subtitle: 'חיפוש נהלים ומידע מקצועי',
+        icon: Icons.auto_awesome_outlined,
+        onTap: _handleOpenAccreditationAgent,
+      ),
+      _AdminModuleCardData(
+        title: 'סריקת ברקוד וזיהוי טקסט',
+        subtitle: 'סריקת QR, ברקודים ותמונות',
+        icon: Icons.qr_code_scanner,
+        onTap: _handleOpenScanner,
+      ),
+      _AdminModuleCardData(
+        title: 'נגישות',
+        subtitle: 'הגדרות תצוגה ונגישות',
+        icon: Icons.accessibility_new_outlined,
+        onTap: () => _selectTab(MainTab.accessibility),
+      ),
+      _AdminModuleCardData(
+        title: 'הגדרות',
+        subtitle: 'הגדרות חשבון ואפליקציה',
+        icon: Icons.settings_outlined,
+        onTap: _handleOpenSettings,
+      ),
+    ];
+
+    return _AdminDashboard(
+      username: ref.watch(currentUserProvider) ?? '',
+      roles: roles,
+      modules: modules,
+    );
+  }
+
   Widget _buildAccessibilityTab() {
     return const _AccessibilitySettingsScreen();
   }
@@ -897,7 +1015,9 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       return;
     }
 
+    final isAdmin = _canAccessTicketManager || _canAccessAdminGroups;
     final tabs = <MainTab>[
+      if (isAdmin) MainTab.adminDashboard,
       MainTab.chats,
       MainTab.groups,
       if (_canAccessShuttle) MainTab.shuttle,
@@ -911,6 +1031,22 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     _visibleTabs = tabs;
   }
 
+  bool get _hasAdminAccess =>
+      _canAccessTicketManager || _canAccessAdminGroups;
+
+  void _updateLandingTab() {
+    if (ref.read(isUserRestrictedProvider)) {
+      _currentTab = MainTab.chats;
+      return;
+    }
+    if (_isDefaultLandingRequest) {
+      _currentTab =
+          _hasAdminAccess ? MainTab.adminDashboard : MainTab.chats;
+    } else if (!_visibleTabs.contains(_currentTab)) {
+      _currentTab = _visibleTabs.first;
+    }
+  }
+
   Future<void> _refreshTabPermissions() async {
     final user = ref.read(currentUserProvider);
     if (user == null) {
@@ -920,9 +1056,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
         _canAccessTicketManager = false;
         _canAccessAdminGroups = false;
         _recomputeVisibleTabs();
-        if (!_visibleTabs.contains(_currentTab)) {
-          _currentTab = _visibleTabs.first;
-        }
+        _updateLandingTab();
       });
       _syncPageToCurrentTab();
       return;
@@ -965,9 +1099,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       _canAccessTicketManager = canAccessTicketManager;
       _canAccessAdminGroups = canAccessAdminGroups;
       _recomputeVisibleTabs();
-      if (!_visibleTabs.contains(_currentTab)) {
-        _currentTab = _visibleTabs.first;
-      }
+      _updateLandingTab();
     });
     unawaited(_saveCachedTabPermissions(normalizedUser));
     _syncPageToCurrentTab();
@@ -991,6 +1123,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
         _canAccessTicketManager = canAccessTicketManager;
         _canAccessAdminGroups = canAccessAdminGroups;
         _recomputeVisibleTabs();
+        _updateLandingTab();
       });
       _syncPageToCurrentTab();
     } catch (error) {
@@ -1076,6 +1209,8 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
 
   String _pathForTab(MainTab tab) {
     switch (tab) {
+      case MainTab.adminDashboard:
+        return AppRoutes.home;
       case MainTab.chats:
         return AppRoutes.home;
       case MainTab.groups:
@@ -1109,6 +1244,8 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
 
   String _getTabTitle(MainTab tab) {
     switch (tab) {
+      case MainTab.adminDashboard:
+        return 'לוח בקרה';
       case MainTab.chats:
         return 'צ\'אטים';
       case MainTab.groups:
@@ -1204,6 +1341,16 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
             appBar: AppBar(title: const Text('הגדרות')),
             body: _SettingsPlaceholder(user: ref.read(currentUserProvider)),
           ),
+        ),
+      ),
+    );
+  }
+
+  void _handleOpenScanner() {
+    unawaited(
+      Navigator.of(context).push<ScanResult>(
+        MaterialPageRoute<ScanResult>(
+          builder: (_) => const ScannerScreen(),
         ),
       ),
     );
@@ -1316,6 +1463,142 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
 // ---------------------------------------------------------------------------
 // Settings Placeholder (still using placeholder for now)
 // ---------------------------------------------------------------------------
+
+class _AdminModuleCardData {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _AdminModuleCardData({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.onTap,
+  });
+}
+
+class _AdminDashboard extends StatelessWidget {
+  final String username;
+  final List<String> roles;
+  final List<_AdminModuleCardData> modules;
+
+  const _AdminDashboard({
+    required this.username,
+    required this.roles,
+    required this.modules,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 1000
+            ? 4
+            : constraints.maxWidth >= 640
+                ? 3
+                : 2;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1200),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'שלום, $username',
+                    style: theme.textTheme.headlineSmall
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                    textAlign: TextAlign.start,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'לוח הבקרה שלך — קיצורי דרך למודולים הזמינים בחשבון',
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  if (roles.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: roles
+                          .map(
+                            (role) => Chip(
+                              avatar: const Icon(
+                                Icons.verified_user_outlined,
+                                size: 18,
+                              ),
+                              label: Text(role),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: modules.length,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      mainAxisExtent: 158,
+                    ),
+                    itemBuilder: (context, index) {
+                      final module = modules[index];
+                      return Card(
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: module.onTap,
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  module.icon,
+                                  color: theme.colorScheme.primary,
+                                  size: 28,
+                                ),
+                                const Spacer(),
+                                Text(
+                                  module.title,
+                                  style: theme.textTheme.titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w600),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  module.subtitle,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
 
 class _SettingsPlaceholder extends ConsumerWidget {
   final String? user;
