@@ -27,6 +27,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
   String? _barcodeValue;
   String _barcodeFormat = '';
   String _recognizedText = '';
+  String _selectedOcrLanguage = 'heb+eng';
   Uint8List? _imageBytes;
   bool _isRecognizing = false;
 
@@ -96,8 +97,14 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       final bytes = await image.readAsBytes();
       final service = ref.read(localOcrServiceProvider);
       final text = kIsWeb
-          ? await service.extractTextFromBytes(bytes)
-          : await service.extractTextFromFilePath(image.path);
+          ? await service.extractTextFromBytes(
+              bytes,
+              language: _selectedOcrLanguage,
+            )
+          : await service.extractTextFromFilePath(
+              image.path,
+              language: _selectedOcrLanguage,
+            );
       if (!mounted) return;
       setState(() {
         _imageBytes = bytes;
@@ -246,9 +253,46 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       padding: const EdgeInsets.all(16),
       children: [
         Text(
-          'עיבוד התמונה מתבצע במכשיר או בדפדפן. זיהוי OCR מיועד בעיקר לאותיות לטיניות, כגון אנגלית ומספרים. בדפדפן מנוע הזיהוי וקובץ השפה יורדים לפי צורך; התמונה עצמה אינה נשלחת לשרת.',
+          'זיהוי OCR תומך בטקסט Unicode (UTF-8) בעברית, בערבית ובאנגלית. '
+          'במכשיר, מודלי השפה יורדים בפעם הראשונה ונשמרים מקומית. '
+          'בדפדפן, מנוע הזיהוי ומודלי השפה יורדים לפי צורך. '
+          'התמונה עצמה מעובדת מקומית ואינה נשלחת לשרת.',
           style: Theme.of(context).textTheme.bodyMedium,
           textAlign: TextAlign.start,
+        ),
+        const SizedBox(height: 16),
+        DropdownButtonFormField<String>(
+          initialValue: _selectedOcrLanguage,
+          decoration: const InputDecoration(
+            labelText: 'שפת זיהוי',
+            border: OutlineInputBorder(),
+          ),
+          items: const [
+            DropdownMenuItem(
+              value: 'heb+eng',
+              child: Text('עברית ואנגלית'),
+            ),
+            DropdownMenuItem(
+              value: 'eng',
+              child: Text('English'),
+            ),
+            DropdownMenuItem(
+              value: 'ara',
+              child: Text('العربية'),
+            ),
+            DropdownMenuItem(
+              value: 'ara+eng',
+              child: Text('العربية والإنجليزية'),
+            ),
+          ],
+          onChanged: _isRecognizing
+              ? null
+              : (language) {
+                  if (language == null) return;
+                  setState(() {
+                    _selectedOcrLanguage = language;
+                  });
+                },
         ),
         const SizedBox(height: 16),
         Wrap(
@@ -289,15 +333,23 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
         ],
         if (_recognizedText.isNotEmpty) ...[
           const SizedBox(height: 16),
-          SelectionArea(
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                border: Border.all(color: Theme.of(context).colorScheme.outline),
-                borderRadius: BorderRadius.circular(12),
+          Directionality(
+            textDirection: _selectedOcrLanguage.startsWith('heb') ||
+                    _selectedOcrLanguage.startsWith('ara')
+                ? TextDirection.rtl
+                : TextDirection.ltr,
+            child: SelectionArea(
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(_recognizedText),
               ),
-              child: Text(_recognizedText),
             ),
           ),
           const SizedBox(height: 8),

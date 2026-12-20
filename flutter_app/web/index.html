@@ -256,7 +256,8 @@
     });
   </script>
   <!-- Tesseract.js performs OCR in the browser. Image bytes are processed
-       locally and are not uploaded; the engine and English model load on demand. -->
+       locally and are not uploaded; the engine and selected language models
+       load on demand from the official tessdata_fast model repository. -->
   <script>
     function loadTesseract() {
       if (window.Tesseract) return Promise.resolve();
@@ -271,7 +272,7 @@
       });
     }
 
-    window.tzmcRecognizeText = async function (base64Image) {
+    window.tzmcRecognizeText = async function (base64Image, language) {
       await loadTesseract();
 
       const binary = atob(base64Image);
@@ -279,10 +280,11 @@
         return character.charCodeAt(0);
       });
       const image = new Blob([bytes]);
-      const worker = await Tesseract.createWorker('eng', 1, {
+      const worker = await Tesseract.createWorker(language || 'eng', 1, {
         workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',
         corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',
-        langPath: 'https://tessdata.projectnaptha.com/4.0.0',
+        langPath: 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main',
+        gzip: false,
       });
       try {
         const result = await worker.recognize(image);

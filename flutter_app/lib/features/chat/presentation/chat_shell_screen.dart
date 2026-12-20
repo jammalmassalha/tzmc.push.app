@@ -82,6 +82,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
   bool _canAccessAdminGroups = false;
   late bool _isDefaultLandingRequest;
   List<MainTab> _visibleTabs = [
+    MainTab.adminDashboard,
     MainTab.chats,
     MainTab.groups,
     MainTab.helpdesk,
@@ -102,7 +103,10 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     final initialPath = AppRoutes.normalizePath(widget.initialPath);
     _isDefaultLandingRequest =
         initialPath == AppRoutes.home || initialPath == AppRoutes.chatList;
-    _currentTab = _tabForPath(widget.initialPath);
+    _currentTab = _isDefaultLandingRequest &&
+            !ref.read(isUserRestrictedProvider)
+        ? MainTab.adminDashboard
+        : _tabForPath(widget.initialPath);
     // Start the PageView at the correct tab immediately so there is no
     // visible flash of the chats page while _refreshTabPermissions() completes
     // its async shuttle-employees HTTP call.
@@ -829,7 +833,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
   Widget _buildTabBody(MainTab tab) {
     switch (tab) {
       case MainTab.adminDashboard:
-        return _buildAdminDashboard();
+        return _buildUserDashboard();
       case MainTab.chats:
         return _buildChatsTab();
       case MainTab.groups:
@@ -909,83 +913,84 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     return const AdminGroupsScreen();
   }
 
-  Widget _buildAdminDashboard() {
+  Widget _buildUserDashboard() {
     final roles = <String>[
       if (_canAccessAdminGroups) 'סופר־אדמין',
       if (_canAccessTicketManager) 'מנהל/עורך Helpdesk',
     ];
-    final modules = <_AdminModuleCardData>[
-      _AdminModuleCardData(
+    if (roles.isEmpty) roles.add('משתמש/ת מורשה');
+    final modules = <_DashboardModuleCardData>[
+      _DashboardModuleCardData(
         title: 'צ׳אטים',
         subtitle: 'שיחות ועדכונים ארגוניים',
         icon: Icons.chat_bubble_outline,
         onTap: () => _selectTab(MainTab.chats),
       ),
-      _AdminModuleCardData(
+      _DashboardModuleCardData(
         title: 'קבוצות',
         subtitle: 'שיחות וקבוצות עבודה',
         icon: Icons.groups_outlined,
         onTap: () => _selectTab(MainTab.groups),
       ),
-      _AdminModuleCardData(
+      _DashboardModuleCardData(
         title: 'מוקד תמיכה',
         subtitle: 'פתיחת קריאות ומעקב',
         icon: Icons.support_agent_outlined,
         onTap: () => _selectTab(MainTab.helpdesk),
       ),
       if (_canAccessTicketManager)
-        _AdminModuleCardData(
+        _DashboardModuleCardData(
           title: 'ניהול קריאות',
           subtitle: 'ניהול קריאות לפי ההרשאות שלך',
           icon: Icons.manage_accounts_outlined,
           onTap: () => _selectTab(MainTab.ticketManager),
         ),
       if (_canAccessShuttle)
-        _AdminModuleCardData(
+        _DashboardModuleCardData(
           title: 'הסעות',
           subtitle: 'הזמנות והזמנים הזמינים',
           icon: Icons.directions_bus_outlined,
           onTap: () => _selectTab(MainTab.shuttle),
         ),
-      _AdminModuleCardData(
+      _DashboardModuleCardData(
         title: 'איפוס סיסמה',
         subtitle: 'סיוע בתהליך איפוס הסיסמה',
         icon: Icons.lock_reset_outlined,
         onTap: () => _selectTab(MainTab.passwordReset),
       ),
       if (_canAccessAdminGroups)
-        _AdminModuleCardData(
+        _DashboardModuleCardData(
           title: 'ניהול קבוצות',
           subtitle: 'ניהול קבוצות והרשאות',
           icon: Icons.admin_panel_settings_outlined,
           onTap: () => _selectTab(MainTab.adminGroups),
         ),
       if (_canAccessAdminGroups)
-        _AdminModuleCardData(
+        _DashboardModuleCardData(
           title: 'ניהול מזכירויות',
           subtitle: 'ניהול מזכירויות מחלקתיות',
           icon: Icons.settings_phone_outlined,
           onTap: _handleOpenSecretariesAdmin,
         ),
-      _AdminModuleCardData(
+      _DashboardModuleCardData(
         title: 'סוכן אקרדיטציה',
         subtitle: 'חיפוש נהלים ומידע מקצועי',
         icon: Icons.auto_awesome_outlined,
         onTap: _handleOpenAccreditationAgent,
       ),
-      _AdminModuleCardData(
+      _DashboardModuleCardData(
         title: 'סריקת ברקוד וזיהוי טקסט',
         subtitle: 'סריקת QR, ברקודים ותמונות',
         icon: Icons.qr_code_scanner,
         onTap: _handleOpenScanner,
       ),
-      _AdminModuleCardData(
+      _DashboardModuleCardData(
         title: 'נגישות',
         subtitle: 'הגדרות תצוגה ונגישות',
         icon: Icons.accessibility_new_outlined,
         onTap: () => _selectTab(MainTab.accessibility),
       ),
-      _AdminModuleCardData(
+      _DashboardModuleCardData(
         title: 'הגדרות',
         subtitle: 'הגדרות חשבון ואפליקציה',
         icon: Icons.settings_outlined,
@@ -993,7 +998,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       ),
     ];
 
-    return _AdminDashboard(
+    return _UserDashboard(
       username: ref.watch(currentUserProvider) ?? '',
       roles: roles,
       modules: modules,
@@ -1016,9 +1021,8 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       return;
     }
 
-    final isAdmin = _canAccessTicketManager || _canAccessAdminGroups;
     final tabs = <MainTab>[
-      if (isAdmin) MainTab.adminDashboard,
+      MainTab.adminDashboard,
       MainTab.chats,
       MainTab.groups,
       if (_canAccessShuttle) MainTab.shuttle,
@@ -1032,17 +1036,13 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     _visibleTabs = tabs;
   }
 
-  bool get _hasAdminAccess =>
-      _canAccessTicketManager || _canAccessAdminGroups;
-
   void _updateLandingTab() {
     if (ref.read(isUserRestrictedProvider)) {
       _currentTab = MainTab.chats;
       return;
     }
     if (_isDefaultLandingRequest) {
-      _currentTab =
-          _hasAdminAccess ? MainTab.adminDashboard : MainTab.chats;
+      _currentTab = MainTab.adminDashboard;
     } else if (!_visibleTabs.contains(_currentTab)) {
       _currentTab = _visibleTabs.first;
     }
@@ -1465,13 +1465,13 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
 // Settings Placeholder (still using placeholder for now)
 // ---------------------------------------------------------------------------
 
-class _AdminModuleCardData {
+class _DashboardModuleCardData {
   final String title;
   final String subtitle;
   final IconData icon;
   final VoidCallback onTap;
 
-  const _AdminModuleCardData({
+  const _DashboardModuleCardData({
     required this.title,
     required this.subtitle,
     required this.icon,
@@ -1479,12 +1479,12 @@ class _AdminModuleCardData {
   });
 }
 
-class _AdminDashboard extends StatelessWidget {
+class _UserDashboard extends StatelessWidget {
   final String username;
   final List<String> roles;
-  final List<_AdminModuleCardData> modules;
+  final List<_DashboardModuleCardData> modules;
 
-  const _AdminDashboard({
+  const _UserDashboard({
     required this.username,
     required this.roles,
     required this.modules,
