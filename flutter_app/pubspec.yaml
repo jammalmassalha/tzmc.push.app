@@ -113,6 +113,8 @@ flutter:
   assets:
     - assets/images/
     - assets/icons/
+    - assets/tessdata_config.json
+    - assets/tessdata/
 
   fonts:
     - family: Heebo

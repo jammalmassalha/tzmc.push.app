@@ -161,11 +161,14 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
               ],
             ),
           ),
-          body: TabBarView(
-            children: [
-              _buildBarcodeTab(),
-              _buildOcrTab(),
-            ],
+          body: SafeArea(
+            bottom: true,
+            child: TabBarView(
+              children: [
+                _buildBarcodeTab(),
+                _buildOcrTab(),
+              ],
+            ),
           ),
         ),
       ),
@@ -254,9 +257,8 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       children: [
         Text(
           'זיהוי OCR תומך בטקסט Unicode (UTF-8) בעברית, בערבית ובאנגלית. '
-          'במכשיר, מודלי השפה יורדים בפעם הראשונה ונשמרים מקומית. '
-          'בדפדפן, מנוע הזיהוי ומודלי השפה יורדים לפי צורך. '
-          'התמונה עצמה מעובדת מקומית ואינה נשלחת לשרת.',
+          'מודלי השפה כלולים באפליקציה ועיבוד התמונה מתבצע במכשיר או בדפדפן; '
+          'התמונה אינה נשלחת לשרת.',
           style: Theme.of(context).textTheme.bodyMedium,
           textAlign: TextAlign.start,
         ),

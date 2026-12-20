@@ -256,8 +256,7 @@
     });
   </script>
   <!-- Tesseract.js performs OCR in the browser. Image bytes are processed
-       locally and are not uploaded; the engine and selected language models
-       load on demand from the official tessdata_fast model repository. -->
+       locally and are not uploaded; language models are bundled app assets. -->
   <script>
     function loadTesseract() {
       if (window.Tesseract) return Promise.resolve();
@@ -283,7 +282,7 @@
       const worker = await Tesseract.createWorker(language || 'eng', 1, {
         workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',
         corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',
-        langPath: 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main',
+        langPath: new URL('assets/assets/tessdata/', document.baseURI).toString(),
         gzip: false,
       });
       try {
