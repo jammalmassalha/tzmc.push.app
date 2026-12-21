@@ -107,6 +107,7 @@ Copy `backend/.env.example` to `.env` in the project root. Required variables:
 
 | Variable | Description |
 |----------|-------------|
+| `GEMINI_API_KEY` | Google Gemini API key for the accreditation agent (create one at [Google AI Studio](https://aistudio.google.com/app/apikey)) |
 | `GOOGLE_SHEET_URL` | Google Apps Script endpoint for contacts |
 | `APP_SERVER_TOKEN` | Shared secret for server-to-server auth |
 | `CHECK_QUEUE_SERVER_TOKEN` | Token for queue-check endpoint |
