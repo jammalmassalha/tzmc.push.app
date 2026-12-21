@@ -8106,6 +8106,7 @@ registerReadRoute(
 registerHelpdeskController(app, {
     requireAuthorizedUser,
     env: process.env,
+    uploadDir,
     buildGoogleSheetGetUrl,
     fetchWithRetry,
     sendPushNotificationToUser,

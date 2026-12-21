@@ -5,6 +5,7 @@ const {
     setDepartmentPermissionsWithRoles,
     getUserPermittedDepartmentsWithRole
 } = require('../services/helpdesk-permissions.service');
+const { createItHelpdeskAgentController } = require('./it-helpdesk-agent.controller');
 const { registerReadRoute, registerReadRouteWithPostAlias } = require('../utils/read-route');
 
 function toTrimmedString(value) {
@@ -1060,6 +1061,14 @@ function registerHelpdeskController(app, deps = {}) {
             return next();
         };
     }
+
+    createItHelpdeskAgentController({
+        pool,
+        getTablesReady,
+        getHelpdeskUserRole,
+        uploadDir: deps.uploadDir,
+        env,
+    }).registerRoutes(app, requireUser, helpdeskRateLimit(5, 60 * 1000));
 
     // GET /helpdesk/locations - Fetch locations from Google Sheet (HelpDeskLocation sheet, column A)
     registerReadRoute(app, ['/helpdesk/locations', '/notify/helpdesk/locations'], requireUser, helpdeskRateLimit(30, 60 * 1000), async (req, res) => {

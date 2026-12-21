@@ -107,7 +107,7 @@ Copy `backend/.env.example` to `.env` in the project root. Required variables:
 
 | Variable | Description |
 |----------|-------------|
-| `GEMINI_API_KEY` | Google Gemini API key for the accreditation agent (create one at [Google AI Studio](https://aistudio.google.com/app/apikey)) |
+| `GEMINI_API_KEY` | Google Gemini API key for the accreditation and IT Helpdesk agents (create one at [Google AI Studio](https://aistudio.google.com/app/apikey)) |
 | `GOOGLE_SHEET_URL` | Google Apps Script endpoint for contacts |
 | `APP_SERVER_TOKEN` | Shared secret for server-to-server auth |
 | `CHECK_QUEUE_SERVER_TOKEN` | Token for queue-check endpoint |
@@ -122,6 +122,17 @@ Copy `backend/.env.example` to `.env` in the project root. Required variables:
 | `VAPID_PRIVATE_KEY` | VAPID private key for web push |
 
 Optional variables: `REDIS_URL`, `LOGS_BACKUP_SHEET_URL`, `SHUTTLE_USER_ORDERS_URL`, `WEBHOOK_REGISTRY_JSON`.
+
+### IT Helpdesk Agent
+
+The IT Helpdesk Agent is available to Helpdesk Admins and users assigned to the
+`מערכות מידע` department. It searches resolved/closed tickets in that department
+and `.md`/`.txt` knowledge documents in `uploads/IT-Helpdesk-Knowledge/`. Add
+approved troubleshooting guidance to that directory; the directory is created
+when the agent first runs. The agent sends the question and matching source text
+to Gemini, redacting detected email addresses and phone numbers first. It only
+provides troubleshooting suggestions and does not run commands or modify tickets.
+Configure `GEMINI_API_KEY` and restart the backend to enable it.
 
 ## Project Structure
 

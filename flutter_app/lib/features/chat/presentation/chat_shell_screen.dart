@@ -29,6 +29,7 @@ import '../../shuttle/presentation/shuttle_screen.dart';
 import '../../admin/presentation/admin_groups_screen.dart';
 import '../../admin/presentation/admin_secretaries_screen.dart';
 import '../../accreditation_agent/presentation/accreditation_agent_screen.dart';
+import '../../it_helpdesk_agent/presentation/it_helpdesk_agent_screen.dart';
 import '../../scanner/scanner_models.dart';
 import '../../scanner/scanner_screen.dart';
 import '../../../core/utils/toast_utils.dart';
@@ -79,6 +80,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
   late final PageController _pageController;
   bool _canAccessShuttle = false;
   bool _canAccessTicketManager = false;
+  bool _canAccessItHelpdeskAgent = false;
   bool _canAccessAdminGroups = false;
   late bool _isDefaultLandingRequest;
   List<MainTab> _visibleTabs = [
@@ -945,6 +947,13 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
           icon: Icons.manage_accounts_outlined,
           onTap: () => _selectTab(MainTab.ticketManager),
         ),
+      if (_canAccessItHelpdeskAgent)
+        _DashboardModuleCardData(
+          title: 'סוכן תמיכת IT',
+          subtitle: 'חיפוש פתרונות בקריאות ובנהלים',
+          icon: Icons.build_circle_outlined,
+          onTap: _handleOpenItHelpdeskAgent,
+        ),
       if (_canAccessShuttle)
         _DashboardModuleCardData(
           title: 'הסעות',
@@ -1055,6 +1064,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       setState(() {
         _canAccessShuttle = false;
         _canAccessTicketManager = false;
+        _canAccessItHelpdeskAgent = false;
         _canAccessAdminGroups = false;
         _recomputeVisibleTabs();
         _updateLandingTab();
@@ -1066,6 +1076,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
 
     // Check if user has ticket manager access via helpdesk role (Admin or Editor)
     bool canAccessTicketManager = false;
+    bool canAccessItHelpdeskAgent = false;
     try {
       final api = ref.read(chatApiServiceProvider);
       final dashboard = await api.getHelpdeskDashboard(user);
@@ -1073,6 +1084,12 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
         // User has Admin or Editor role in at least one department
         canAccessTicketManager = dashboard.myRole!.role == HelpdeskRole.admin ||
             dashboard.myRole!.role == HelpdeskRole.editor;
+        canAccessItHelpdeskAgent =
+            dashboard.myRole!.role == HelpdeskRole.admin ||
+                dashboard.myRole!.allDepartments.any(
+                  (department) =>
+                      department.trim().toLowerCase() == 'מערכות מידע',
+                );
       }
     } catch (e, st) {
       debugPrint('[ChatShellScreen] helpdesk permission check failed: $e\n$st');
@@ -1098,6 +1115,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     setState(() {
       _canAccessShuttle = canAccessShuttle;
       _canAccessTicketManager = canAccessTicketManager;
+      _canAccessItHelpdeskAgent = canAccessItHelpdeskAgent;
       _canAccessAdminGroups = canAccessAdminGroups;
       _recomputeVisibleTabs();
       _updateLandingTab();
@@ -1118,10 +1136,12 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       if (cached == null || !mounted) return;
       final canAccessShuttle = cached.contains('shuttle');
       final canAccessTicketManager = cached.contains('ticket_manager');
+      final canAccessItHelpdeskAgent = cached.contains('it_helpdesk_agent');
       final canAccessAdminGroups = cached.contains('admin_groups');
       setState(() {
         _canAccessShuttle = canAccessShuttle;
         _canAccessTicketManager = canAccessTicketManager;
+        _canAccessItHelpdeskAgent = canAccessItHelpdeskAgent;
         _canAccessAdminGroups = canAccessAdminGroups;
         _recomputeVisibleTabs();
         _updateLandingTab();
@@ -1138,6 +1158,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       final permissions = <String>[
         if (_canAccessShuttle) 'shuttle',
         if (_canAccessTicketManager) 'ticket_manager',
+        if (_canAccessItHelpdeskAgent) 'it_helpdesk_agent',
         if (_canAccessAdminGroups) 'admin_groups',
       ];
       await prefs.setStringList(_tabPermissionsKey(user), permissions);
@@ -1361,6 +1382,14 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => const AccreditationAgentScreen(),
+      ),
+    );
+  }
+
+  void _handleOpenItHelpdeskAgent() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const ItHelpdeskAgentScreen(),
       ),
     );
   }
