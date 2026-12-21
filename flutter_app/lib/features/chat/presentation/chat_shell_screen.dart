@@ -951,7 +951,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
         _DashboardModuleCardData(
           title: 'סוכן תמיכת IT',
           subtitle: 'חיפוש פתרונות בקריאות ובנהלים',
-          icon: Icons.build_circle_outlined,
+          icon: Icons.menu_book_outlined,
           onTap: _handleOpenItHelpdeskAgent,
         ),
       if (_canAccessShuttle)
@@ -1591,10 +1591,20 @@ class _UserDashboard extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Icon(
-                                  module.icon,
-                                  color: theme.colorScheme.primary,
-                                  size: 28,
+                                Container(
+                                  width: 48,
+                                  height: 48,
+                                  decoration: BoxDecoration(
+                                    color: theme.colorScheme.primaryContainer,
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Icon(
+                                    module.icon,
+                                    color:
+                                        theme.colorScheme.onPrimaryContainer,
+                                    size: 28,
+                                  ),
                                 ),
                                 const Spacer(),
                                 Text(

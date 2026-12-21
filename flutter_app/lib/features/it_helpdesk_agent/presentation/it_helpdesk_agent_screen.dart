@@ -82,13 +82,27 @@ class _ItHelpdeskAgentScreenState
                   children: [
                     Card(
                       color: colors.primaryContainer,
-                      child: const Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Text(
-                          'תארו את התקלה, הודעת השגיאה והמכשיר או המערכת '
-                          'שבהם היא מופיעה. הסוכן מחפש בקריאות IT שטופלו '
-                          'ובנהלים המאושרים ומציע צעדי בדיקה. בדקו את ההמלצות '
-                          'לפני ביצוע שינוי; הסוכן אינו משנה מערכות.',
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.menu_book_outlined,
+                              color: colors.onPrimaryContainer,
+                              size: 26,
+                            ),
+                            const SizedBox(width: 12),
+                            const Expanded(
+                              child: Text(
+                                'תארו את התקלה, הודעת השגיאה והמכשיר או המערכת '
+                                'שבהם היא מופיעה. הסוכן מחפש בקריאות IT שטופלו '
+                                'ובנהלים המאושרים ומציע צעדי בדיקה. בדקו את '
+                                'ההמלצות לפני ביצוע שינוי; הסוכן אינו משנה '
+                                'מערכות.',
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
