@@ -672,6 +672,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       case MainTab.adminGroups:
         return Icons.admin_panel_settings_outlined;
     }
+    return Icons.dashboard_outlined;
   }
 
   IconData _navActiveIcon(MainTab tab) {
@@ -697,6 +698,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       case MainTab.adminGroups:
         return Icons.admin_panel_settings;
     }
+    return Icons.dashboard;
   }
 
   Widget _buildDesktopChatLayout(ChatState chatState, MainTab currentTab) {
@@ -923,86 +925,86 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     if (roles.isEmpty) roles.add('משתמש/ת מורשה');
     final modules = <_DashboardModuleCardData>[
       _DashboardModuleCardData(
+        key: 'chats',
         title: 'צ׳אטים',
         subtitle: 'שיחות ועדכונים ארגוניים',
-        icon: Icons.chat_bubble_outline,
         onTap: () => _selectTab(MainTab.chats),
       ),
       _DashboardModuleCardData(
+        key: 'groups',
         title: 'קבוצות',
         subtitle: 'שיחות וקבוצות עבודה',
-        icon: Icons.groups_outlined,
         onTap: () => _selectTab(MainTab.groups),
       ),
       _DashboardModuleCardData(
+        key: 'helpdesk',
         title: 'מוקד תמיכה',
         subtitle: 'פתיחת קריאות ומעקב',
-        icon: Icons.support_agent_outlined,
         onTap: () => _selectTab(MainTab.helpdesk),
       ),
       if (_canAccessTicketManager)
         _DashboardModuleCardData(
+          key: 'ticket_manager',
           title: 'ניהול קריאות',
           subtitle: 'ניהול קריאות לפי ההרשאות שלך',
-          icon: Icons.manage_accounts_outlined,
           onTap: () => _selectTab(MainTab.ticketManager),
         ),
       if (_canAccessItHelpdeskAgent)
         _DashboardModuleCardData(
+          key: 'it_helpdesk_agent',
           title: 'סוכן תמיכת IT',
           subtitle: 'חיפוש פתרונות בקריאות ובנהלים',
-          icon: Icons.menu_book_outlined,
           onTap: _handleOpenItHelpdeskAgent,
         ),
       if (_canAccessShuttle)
         _DashboardModuleCardData(
+          key: 'shuttle',
           title: 'הסעות',
           subtitle: 'הזמנות והזמנים הזמינים',
-          icon: Icons.directions_bus_outlined,
           onTap: () => _selectTab(MainTab.shuttle),
         ),
       _DashboardModuleCardData(
+        key: 'password_reset',
         title: 'איפוס סיסמה',
         subtitle: 'סיוע בתהליך איפוס הסיסמה',
-        icon: Icons.lock_reset_outlined,
         onTap: () => _selectTab(MainTab.passwordReset),
       ),
       if (_canAccessAdminGroups)
         _DashboardModuleCardData(
+          key: 'admin_groups',
           title: 'ניהול קבוצות',
           subtitle: 'ניהול קבוצות והרשאות',
-          icon: Icons.admin_panel_settings_outlined,
           onTap: () => _selectTab(MainTab.adminGroups),
         ),
       if (_canAccessAdminGroups)
         _DashboardModuleCardData(
+          key: 'secretaries',
           title: 'ניהול מזכירויות',
           subtitle: 'ניהול מזכירויות מחלקתיות',
-          icon: Icons.settings_phone_outlined,
           onTap: _handleOpenSecretariesAdmin,
         ),
       _DashboardModuleCardData(
+        key: 'accreditation_agent',
         title: 'סוכן אקרדיטציה',
         subtitle: 'חיפוש נהלים ומידע מקצועי',
-        icon: Icons.auto_awesome_outlined,
         onTap: _handleOpenAccreditationAgent,
       ),
       _DashboardModuleCardData(
+        key: 'scanner',
         title: 'סריקת ברקוד וזיהוי טקסט',
         subtitle: 'סריקת QR, ברקודים ותמונות',
-        icon: Icons.qr_code_scanner,
         onTap: _handleOpenScanner,
       ),
       _DashboardModuleCardData(
+        key: 'accessibility',
         title: 'נגישות',
         subtitle: 'הגדרות תצוגה ונגישות',
-        icon: Icons.accessibility_new_outlined,
         onTap: () => _selectTab(MainTab.accessibility),
       ),
       _DashboardModuleCardData(
+        key: 'settings',
         title: 'הגדרות',
         subtitle: 'הגדרות חשבון ואפליקציה',
-        icon: Icons.settings_outlined,
         onTap: _handleOpenSettings,
       ),
     ];
@@ -1495,17 +1497,54 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
 // ---------------------------------------------------------------------------
 
 class _DashboardModuleCardData {
+  final String key;
   final String title;
   final String subtitle;
-  final IconData icon;
+  final IconData? icon;
   final VoidCallback onTap;
 
   const _DashboardModuleCardData({
+    required this.key,
     required this.title,
     required this.subtitle,
-    required this.icon,
+    this.icon,
     required this.onTap,
   });
+
+  IconData get resolvedIcon => icon ?? _defaultDashboardModuleIcon(key);
+}
+
+IconData _defaultDashboardModuleIcon(String key) {
+  switch (key) {
+    case 'chats':
+      return Icons.chat_bubble_outline;
+    case 'groups':
+      return Icons.groups_outlined;
+    case 'helpdesk':
+      return Icons.support_agent_outlined;
+    case 'ticket_manager':
+      return Icons.manage_accounts_outlined;
+    case 'it_helpdesk_agent':
+      return Icons.menu_book_outlined;
+    case 'shuttle':
+      return Icons.directions_bus_outlined;
+    case 'password_reset':
+      return Icons.lock_reset_outlined;
+    case 'admin_groups':
+      return Icons.admin_panel_settings_outlined;
+    case 'secretaries':
+      return Icons.settings_phone_outlined;
+    case 'accreditation_agent':
+      return Icons.auto_awesome_outlined;
+    case 'scanner':
+      return Icons.qr_code_scanner;
+    case 'accessibility':
+      return Icons.accessibility_new_outlined;
+    case 'settings':
+      return Icons.settings_outlined;
+    default:
+      return Icons.dashboard_outlined;
+  }
 }
 
 class _UserDashboard extends StatelessWidget {
@@ -1600,7 +1639,7 @@ class _UserDashboard extends StatelessWidget {
                                   ),
                                   alignment: Alignment.center,
                                   child: Icon(
-                                    module.icon,
+                                    module.resolvedIcon,
                                     color:
                                         theme.colorScheme.onPrimaryContainer,
                                     size: 28,
