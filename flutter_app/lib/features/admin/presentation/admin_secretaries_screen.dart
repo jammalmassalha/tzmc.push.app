@@ -198,7 +198,7 @@ class _AdminSecretariesScreenState extends ConsumerState<AdminSecretariesScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('ניהול מזכירויות מחלקתיות'),
+        title: const Text('ניהול מזכירות'),
         actions: [
           IconButton(
             tooltip: 'רענן',

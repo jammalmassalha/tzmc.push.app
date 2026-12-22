@@ -566,7 +566,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
                   children: [
                     Icon(Icons.settings_phone, size: 20),
                     SizedBox(width: 12),
-                    Text('ניהול מזכירויות מחלקתיות'),
+                    Text('ניהול מזכירות'),
                   ],
                 ),
               ),
@@ -979,7 +979,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       if (_canAccessAdminGroups)
         _DashboardModuleCardData(
           key: 'secretaries',
-          title: 'ניהול מזכירויות',
+          title: 'ניהול מזכירות',
           subtitle: 'ניהול מזכירויות מחלקתיות',
           onTap: _handleOpenSecretariesAdmin,
         ),
@@ -1009,8 +1009,24 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       ),
     ];
 
+    final currentUser = ref.watch(currentUserProvider);
+    final contacts = ref.watch(
+      chatStoreProvider.select((state) => state.contacts),
+    );
+    final normalizedUser = currentUser?.trim().toLowerCase();
+    var displayName = '';
+    if (normalizedUser != null && normalizedUser.isNotEmpty) {
+      for (final contact in contacts.values) {
+        if (contact.username.trim().toLowerCase() == normalizedUser &&
+            contact.displayName.trim().isNotEmpty) {
+          displayName = contact.displayName.trim();
+          break;
+        }
+      }
+    }
+
     return _UserDashboard(
-      username: ref.watch(currentUserProvider) ?? '',
+      displayName: displayName,
       roles: roles,
       modules: modules,
     );
@@ -1548,12 +1564,12 @@ IconData _defaultDashboardModuleIcon(String key) {
 }
 
 class _UserDashboard extends StatelessWidget {
-  final String username;
+  final String displayName;
   final List<String> roles;
   final List<_DashboardModuleCardData> modules;
 
   const _UserDashboard({
-    required this.username,
+    required this.displayName,
     required this.roles,
     required this.modules,
   });
@@ -1577,7 +1593,7 @@ class _UserDashboard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'שלום, $username',
+                    displayName.isEmpty ? 'שלום' : 'שלום, $displayName',
                     style: theme.textTheme.headlineSmall
                         ?.copyWith(fontWeight: FontWeight.bold),
                     textAlign: TextAlign.start,
