@@ -122,6 +122,14 @@ Copy `backend/.env.example` to `.env` in the project root. Required variables:
 
 Optional variables: `REDIS_URL`, `LOGS_BACKUP_SHEET_URL`, `SHUTTLE_USER_ORDERS_URL`, `WEBHOOK_REGISTRY_JSON`.
 
+`CORS_ALLOWED_ORIGINS` is a comma-separated list of exact browser origins
+allowed to call the API with credentials. It defaults to the TZMC web app
+domains. Keep it separate from `ALLOWED_HOSTS`: the latter validates incoming
+request and forwarded host headers. If the deployed web app uses another
+hostname, add its full origin (for example `https://app.example.org`) and
+restart the backend.
+
+
 ## Project Structure
 
 ```
