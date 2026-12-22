@@ -127,12 +127,17 @@ Optional variables: `REDIS_URL`, `LOGS_BACKUP_SHEET_URL`, `SHUTTLE_USER_ORDERS_U
 
 The IT Helpdesk Agent is available to Helpdesk Admins and users assigned to the
 `מערכות מידע` department. It searches resolved/closed tickets in that department
-and `.md`/`.txt` knowledge documents in `uploads/IT-Helpdesk-Knowledge/`. Add
-approved troubleshooting guidance to that directory; the directory is created
-when the agent first runs. The agent sends the question and matching source text
-to Gemini, redacting detected email addresses and phone numbers first. It only
-provides troubleshooting suggestions and does not run commands or modify tickets.
-Configure `GEMINI_API_KEY` and restart the backend to enable it.
+and `.md`, `.txt`, `.docx`, and `.pdf` knowledge files in
+`uploads/IT-Helpdesk-Knowledge/`. PNG, JPEG, GIF, and WebP files are sent to
+Gemini as visual context; scanned PDFs with no extractable text are also sent
+visually. Add approved troubleshooting guidance to that directory; the
+directory is created when the agent first runs. Knowledge documents are limited
+to 8 MB each (images 4 MB), with at most eight visual files per request.
+Extracted text and the question have detected email addresses and phone numbers
+redacted before being sent to Gemini; text inside image pixels is not locally
+redacted, so do not place sensitive personal information in image files. The
+agent only provides troubleshooting suggestions and does not run commands or
+modify tickets. Configure `GEMINI_API_KEY` and restart the backend to enable it.
 
 ## Project Structure
 
