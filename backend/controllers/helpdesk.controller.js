@@ -752,13 +752,23 @@ async function getTicketStatusesByDepartmentIds(poolOrConn, departmentIds) {
         .filter(Boolean))];
     if (uniqueDepartmentIds.length === 0) return new Map();
     const placeholders = uniqueDepartmentIds.map(() => '?').join(', ');
-    const [rows] = await poolOrConn.query(
-        `SELECT \`id\`, \`department_id\`, \`status_key\`, \`display_label\`, \`color_hex\`, \`sort_order\`, \`is_terminal\`, \`is_default\`
-         FROM \`helpdesk_tickets_statuses\`
-         WHERE \`department_id\` IN (${placeholders})
-         ORDER BY \`department_id\`, \`sort_order\`, \`id\``,
-        uniqueDepartmentIds
-    );
+    let rows;
+    try {
+        [rows] = await poolOrConn.query(
+            `SELECT \`id\`, \`department_id\`, \`status_key\`, \`display_label\`, \`color_hex\`, \`sort_order\`, \`is_terminal\`, \`is_default\`
+             FROM \`helpdesk_tickets_statuses\`
+             WHERE \`department_id\` IN (${placeholders})
+             ORDER BY \`department_id\`, \`sort_order\`, \`id\``,
+            uniqueDepartmentIds
+        );
+    } catch (error) {
+        if (!error || error.errno !== 1146) throw error;
+        console.warn('[HELPDESK] Ticket status table unavailable; using built-in statuses');
+        return new Map(uniqueDepartmentIds.map((departmentId) => [
+            departmentId,
+            cloneDefaultHelpdeskTicketStatuses()
+        ]));
+    }
     const statusesByDepartmentId = new Map();
     for (const departmentId of uniqueDepartmentIds) {
         statusesByDepartmentId.set(departmentId, []);
@@ -1338,7 +1348,12 @@ function registerHelpdeskController(app, deps = {}) {
             return res.json({ result: 'success', ongoing, past, assigned, myRole, editorTickets, handlers });
         } catch (error) {
             const message = error && error.message ? error.message : 'Failed to load tickets';
-            console.error('[HELPDESK] Load user tickets error:', message);
+            console.error('[HELPDESK] Load user tickets error:', {
+                code: error && error.code,
+                errno: error && error.errno,
+                sqlState: error && error.sqlState,
+                message
+            });
             return res.status(500).json({ result: 'error', message: 'שגיאה בטעינת הקריאות' });
         }
     });
@@ -2690,6 +2705,7 @@ module.exports = {
         canViewDepartmentTickets,
         canManageDepartmentTickets,
         normalizeHelpdeskUserStatus,
+        getTicketStatusesByDepartmentIds,
         normalizeHelpdeskStatusKey,
         normalizeHelpdeskTicketStatuses,
         getDefaultTicketStatusKey,

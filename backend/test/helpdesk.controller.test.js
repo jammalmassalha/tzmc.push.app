@@ -7,6 +7,7 @@ const {
     canViewDepartmentTickets,
     canManageDepartmentTickets,
     normalizeHelpdeskUserStatus,
+    getTicketStatusesByDepartmentIds,
     normalizeHelpdeskStatusKey,
     normalizeHelpdeskTicketStatuses,
     getDefaultTicketStatusKey,
@@ -21,6 +22,24 @@ test('helpdesk user status normalization handles database and legacy status valu
   assert.equal(normalizeHelpdeskUserStatus(false), 'Inactive');
   assert.equal(normalizeHelpdeskUserStatus('0'), 'Inactive');
   assert.equal(normalizeHelpdeskUserStatus(null), 'Active');
+});
+
+test('ticket status lookup falls back to built-in statuses when its table is missing', async () => {
+  const statusesByDepartment = await getTicketStatusesByDepartmentIds(
+    {
+      query: async () => {
+        const error = new Error("Table 'helpdesk_tickets_statuses' doesn't exist");
+        error.errno = 1146;
+        throw error;
+      },
+    },
+    [7, 9],
+  );
+
+  assert.equal(statusesByDepartment.get(7)[0].key, 'open');
+  assert.equal(statusesByDepartment.get(7).length, 4);
+  assert.equal(statusesByDepartment.get(9)[0].key, 'open');
+  assert.notEqual(statusesByDepartment.get(7), statusesByDepartment.get(9));
 });
 
 test('helpdesk department helpers resolve multi-department membership', () => {
