@@ -7,6 +7,7 @@ const {
     canViewDepartmentTickets,
     canManageDepartmentTickets,
     normalizeHelpdeskUserStatus,
+    ensureHelpdeskUsersStatusColumn,
     ensureHelpdeskUserDepartmentsTable,
     getTicketStatusesByDepartmentIds,
     normalizeHelpdeskStatusKey,
@@ -23,6 +24,41 @@ test('helpdesk user status normalization handles database and legacy status valu
   assert.equal(normalizeHelpdeskUserStatus(false), 'Inactive');
   assert.equal(normalizeHelpdeskUserStatus('0'), 'Inactive');
   assert.equal(normalizeHelpdeskUserStatus(null), 'Active');
+});
+
+test('helpdesk status migration widens legacy columns so Active and Inactive fit', async () => {
+  const statements = [];
+  await ensureHelpdeskUsersStatusColumn({
+    query: async () => [[{ Field: 'Status', Type: 'varchar(1)' }]],
+    execute: async (sql) => statements.push(sql),
+  });
+
+  assert.match(statements[0], /UPDATE `helpdesk_users` SET `status` = 'Active' WHERE `status` IS NULL/);
+  assert.match(statements[1], /MODIFY COLUMN `status` VARCHAR\(16\) NOT NULL DEFAULT 'Active'/);
+});
+
+test('helpdesk status migration leaves a compatible column unchanged', async () => {
+  let executed = false;
+  await ensureHelpdeskUsersStatusColumn({
+    query: async () => [[{ Field: 'status', Type: 'varchar(16)' }]],
+    execute: async () => {
+      executed = true;
+    },
+  });
+
+  assert.equal(executed, false);
+});
+
+test('helpdesk status migration adds a missing column', async () => {
+  let executedSql = '';
+  await ensureHelpdeskUsersStatusColumn({
+    query: async () => [[]],
+    execute: async (sql) => {
+      executedSql = sql;
+    },
+  });
+
+  assert.match(executedSql, /ADD COLUMN `status` VARCHAR\(16\) NOT NULL DEFAULT 'Active'/);
 });
 
 test('ticket status lookup falls back to built-in statuses when its table is missing', async () => {

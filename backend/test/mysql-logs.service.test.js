@@ -116,6 +116,77 @@ test('ensureSubscribeTable does not rewrite keys when User is already unique', a
   assert.ok(!executes.some((sql) => /DROP PRIMARY KEY|ADD PRIMARY KEY|DELETE s1 FROM `Subscribe`/.test(sql)));
 });
 
+test('syncSubscribeRows stores empty strings for missing authentication JSON', async () => {
+  let queryCall;
+  const service = createService({
+    queryImpl: async (sql, params) => {
+      queryCall = { sql, params };
+      return [{ affectedRows: 1 }, undefined];
+    },
+  });
+
+  await service.syncSubscribeRows([
+    { user: '0546799693', authJson: null, authJsonPc: undefined },
+  ]);
+
+  assert.ok(queryCall);
+  assert.equal(queryCall.params[0][0][3], '');
+  assert.equal(queryCall.params[0][0][4], '');
+});
+
+test('FullResponse migration checks existing columns before adding one', async () => {
+  const executeCalls = [];
+  const service = createService({
+    queryImpl: async () => [[{ Field: 'FullResponse' }], undefined],
+    executeImpl: async (sql) => {
+      executeCalls.push(sql);
+      return [{ affectedRows: 1 }, undefined];
+    },
+  });
+  service.flutterPushRegistrationDebugFullResponseColumnReady = false;
+
+  await service.ensureFlutterPushRegistrationDebugFullResponseColumn();
+
+  assert.deepEqual(executeCalls, []);
+});
+
+test('FullResponse migration adds the column when it is missing', async () => {
+  const executeCalls = [];
+  const service = createService({
+    queryImpl: async () => [[{ Field: 'Action' }], undefined],
+    executeImpl: async (sql) => {
+      executeCalls.push(sql);
+      return [{ affectedRows: 1 }, undefined];
+    },
+  });
+  service.flutterPushRegistrationDebugFullResponseColumnReady = false;
+
+  await service.ensureFlutterPushRegistrationDebugFullResponseColumn();
+
+  assert.match(executeCalls[0], /ADD COLUMN `FullResponse` TEXT DEFAULT NULL/);
+});
+
+test('MessageActivities idempotency migration skips destructive cleanup when old duplicates exist', async () => {
+  const executeCalls = [];
+  const service = createService({
+    queryImpl: async (sql) => {
+      if (/SHOW INDEX FROM `MessageActivities`/.test(sql)) return [[], undefined];
+      if (/GROUP BY `ClientMsgId`/.test(sql)) return [[{ 1: 1 }], undefined];
+      throw new Error(`Unexpected query: ${sql}`);
+    },
+    executeImpl: async (sql) => {
+      executeCalls.push(sql);
+      return [{ affectedRows: 1 }, undefined];
+    },
+  });
+  service.messageActivitiesIdempotencyReady = false;
+
+  await service.ensureMessageActivitiesIdempotencyConstraints();
+
+  assert.deepEqual(executeCalls, []);
+  assert.equal(service.messageActivitiesIdempotencyReady, true);
+});
+
 test('markMessagesDelivered stamps receiveDateTime only for undelivered messages in the chat', async () => {
   const executeCalls = [];
   const service = createService({
