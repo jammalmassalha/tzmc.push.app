@@ -749,6 +749,18 @@ async function setUserDepartments(conn, userId, departments) {
     }
 }
 
+async function ensureHelpdeskUserDepartmentsTable(pool) {
+    await pool.execute(`
+        CREATE TABLE IF NOT EXISTS \`helpdesk_user_departments\` (
+            \`user_id\` INT UNSIGNED NOT NULL,
+            \`department\` VARCHAR(64) NOT NULL,
+            PRIMARY KEY (\`user_id\`, \`department\`),
+            CONSTRAINT \`fk_hud_user\`
+                FOREIGN KEY (\`user_id\`) REFERENCES \`helpdesk_users\` (\`id\`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+}
+
 async function getTicketStatusesByDepartmentIds(poolOrConn, departmentIds) {
     const uniqueDepartmentIds = [...new Set((Array.isArray(departmentIds) ? departmentIds : [])
         .map((departmentId) => toPositiveInteger(departmentId, 0))
@@ -2214,22 +2226,30 @@ function registerHelpdeskController(app, deps = {}) {
         if (!['Active', 'Inactive'].includes(status)) return res.status(400).json({ result: 'error', message: 'סטטוס לא תקין' });
         if (departments.length === 0) return res.status(400).json({ result: 'error', message: 'יש לבחור לפחות מחלקה אחת' });
 
+        let updateStage = 'prepare';
         try {
+            updateStage = 'initialize helpdesk tables';
             await getTablesReady();
+            updateStage = 'validate departments';
             const allDepts = await getActiveDepartments(pool);
             const allDeptNames = new Set(allDepts.map((d) => d.name));
             const invalidDept = departments.find((d) => !allDeptNames.has(d));
             if (invalidDept) return res.status(400).json({ result: 'error', message: `מחלקה לא תקינה: ${invalidDept}` });
+            updateStage = 'authorize administrator';
             const editorRole = await getHelpdeskUserRole(pool, user);
             if (!editorRole || editorRole.role !== 'Admin') {
                 return res.status(403).json({ result: 'error', message: 'רק מנהל יכול לעדכן משתמשים' });
             }
 
+            updateStage = 'ensure user-department table';
+            await ensureHelpdeskUserDepartmentsTable(pool);
             const conn = await pool.getConnection();
             try {
+                updateStage = 'begin user update transaction';
                 await conn.beginTransaction();
                 let updateResult;
                 try {
+                    updateStage = 'update helpdesk user record';
                     [updateResult] = await conn.execute(
                         'UPDATE `helpdesk_users` SET `username` = ?, `role` = ?, `department` = ?, `status` = ? WHERE `id` = ?',
                         [targetUsername, role, primaryDepartment, status, targetId]
@@ -2249,6 +2269,7 @@ function registerHelpdeskController(app, deps = {}) {
                         );
                     }
                 }
+                updateStage = 'replace user department assignments';
                 if (updateResult.affectedRows === 0) {
                     const [existingRows] = await conn.query(
                         'SELECT `id` FROM `helpdesk_users` WHERE `id` = ? LIMIT 1',
@@ -2260,6 +2281,7 @@ function registerHelpdeskController(app, deps = {}) {
                     }
                 }
                 await setUserDepartments(conn, targetId, departments);
+                updateStage = 'commit user update';
                 await conn.commit();
             } catch (err) {
                 await conn.rollback();
@@ -2271,6 +2293,7 @@ function registerHelpdeskController(app, deps = {}) {
         } catch (error) {
             const message = error && error.message ? error.message : 'Failed to update user';
             console.error('[HELPDESK] Update user error:', {
+                stage: updateStage,
                 code: error && error.code,
                 errno: error && error.errno,
                 sqlState: error && error.sqlState,
@@ -2708,6 +2731,7 @@ module.exports = {
         canViewDepartmentTickets,
         canManageDepartmentTickets,
         normalizeHelpdeskUserStatus,
+        ensureHelpdeskUserDepartmentsTable,
         getTicketStatusesByDepartmentIds,
         normalizeHelpdeskStatusKey,
         normalizeHelpdeskTicketStatuses,

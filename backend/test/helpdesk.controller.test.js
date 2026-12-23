@@ -7,6 +7,7 @@ const {
     canViewDepartmentTickets,
     canManageDepartmentTickets,
     normalizeHelpdeskUserStatus,
+    ensureHelpdeskUserDepartmentsTable,
     getTicketStatusesByDepartmentIds,
     normalizeHelpdeskStatusKey,
     normalizeHelpdeskTicketStatuses,
@@ -40,6 +41,18 @@ test('ticket status lookup falls back to built-in statuses when its table is mis
   assert.equal(statusesByDepartment.get(7).length, 4);
   assert.equal(statusesByDepartment.get(9)[0].key, 'open');
   assert.notEqual(statusesByDepartment.get(7), statusesByDepartment.get(9));
+});
+
+test('user update dependency ensures the multi-department table exists', async () => {
+  let executedSql = '';
+  await ensureHelpdeskUserDepartmentsTable({
+    execute: async (sql) => {
+      executedSql = sql;
+    },
+  });
+
+  assert.match(executedSql, /CREATE TABLE IF NOT EXISTS `helpdesk_user_departments`/);
+  assert.match(executedSql, /REFERENCES `helpdesk_users` \(`id`\)/);
 });
 
 test('helpdesk department helpers resolve multi-department membership', () => {
