@@ -9,6 +9,7 @@
  */
 
 const mysql = require('mysql2/promise');
+const { getMysqlTlsOptions } = require('../utils/mysql-tls-options');
 
 /**
  * Create and configure a MySQL connection pool
@@ -27,8 +28,9 @@ const mysql = require('mysql2/promise');
  * @returns {Object} Pool instance with promise support
  */
 function createDatabasePool(config = {}) {
+    const host = config.host || process.env.LOGS_DB_HOST || process.env.MYSQL_HOST || '127.0.0.1';
     const poolConfig = {
-        host: config.host || process.env.LOGS_DB_HOST || process.env.MYSQL_HOST || '127.0.0.1',
+        host,
         port: config.port || parseInt(process.env.LOGS_DB_PORT || process.env.MYSQL_PORT || '3306'),
         user: config.user || process.env.LOGS_DB_USER || process.env.MYSQL_USER || 'root',
         password: config.password || process.env.LOGS_DB_PASSWORD || process.env.MYSQL_PASSWORD || '',
@@ -53,8 +55,8 @@ function createDatabasePool(config = {}) {
         // Connection timeout
         connectTimeout: config.connectTimeout || 10000,
         
-        // SSL configuration (optional)
-        ssl: config.ssl || (process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false)
+        ...getMysqlTlsOptions(process.env, host),
+        ...(config.ssl ? { ssl: config.ssl } : {})
     };
 
     const pool = mysql.createPool(poolConfig);

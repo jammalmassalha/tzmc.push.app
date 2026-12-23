@@ -1,5 +1,6 @@
 const mysql = require('mysql2/promise');
 const rateLimit = require('express-rate-limit');
+const { getMysqlTlsOptions } = require('../utils/mysql-tls-options');
 const {
     getDepartmentAllowedUsersWithRoles,
     setDepartmentPermissionsWithRoles,
@@ -402,14 +403,16 @@ function consumeHelpdeskRateLimit(user, maxAttempts, windowMs) {
 }
 
 function createHelpdeskPool(env = {}) {
+    const host = toTrimmedString(env.LOGS_DB_HOST || env.MYSQL_HOST || env.DB_HOST || '127.0.0.1');
     return mysql.createPool({
-        host: toTrimmedString(env.LOGS_DB_HOST || env.MYSQL_HOST || env.DB_HOST || '127.0.0.1'),
+        host,
         port: toPositiveInteger(env.LOGS_DB_PORT || env.MYSQL_PORT || env.DB_PORT, 3306),
         user: toTrimmedString(env.LOGS_DB_USER || env.MYSQL_USER || env.DB_USER || 'jmassalh_subscribes'),
         password: toTrimmedString(env.LOGS_DB_PASSWORD || env.MYSQL_PASSWORD || env.DB_PASSWORD || 'jmassalh_subscribes!!@@!!'),
         database: toTrimmedString(env.LOGS_DB_NAME || env.MYSQL_DATABASE || env.DB_NAME || 'jmassalh_subscribes'),
         connectionLimit: 5,
-        charset: 'utf8mb4'
+        charset: 'utf8mb4',
+        ...getMysqlTlsOptions(env, host)
     });
 }
 
