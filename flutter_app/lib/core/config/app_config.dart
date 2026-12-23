@@ -146,6 +146,8 @@ class ApiEndpoints {
 
   // Accreditation AI Agent
   static const String accreditationAgent = '/accreditation/ask';
+  // IT Helpdesk AI Agent
+  static const String itHelpdeskAgent = '/helpdesk/it-agent/ask';
 }
 
 /// Network timeouts (matching Angular frontend behavior)

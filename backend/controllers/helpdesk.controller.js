@@ -1,10 +1,12 @@
 const mysql = require('mysql2/promise');
 const rateLimit = require('express-rate-limit');
+const { getMysqlTlsOptions } = require('../utils/mysql-tls-options');
 const {
     getDepartmentAllowedUsersWithRoles,
     setDepartmentPermissionsWithRoles,
     getUserPermittedDepartmentsWithRole
 } = require('../services/helpdesk-permissions.service');
+const { createItHelpdeskAgentController } = require('./it-helpdesk-agent.controller');
 const { registerReadRoute, registerReadRouteWithPostAlias } = require('../utils/read-route');
 
 function toTrimmedString(value) {
@@ -31,6 +33,20 @@ function toBoolean(value) {
     if (value === true || value === 1) return true;
     const normalized = toTrimmedString(value).toLowerCase();
     return normalized === 'true' || normalized === '1' || normalized === 'yes' || normalized === 'on';
+}
+
+function normalizeHelpdeskUserStatus(value) {
+    if (value === true || value === 1) return 'Active';
+    if (value === false || value === 0) return 'Inactive';
+    const normalized = toTrimmedString(value).toLowerCase();
+    if (!normalized) return 'Active';
+    if (['1', 'active', 'פעיל', 'פעילה', 'enabled', 'true', 'yes', 'on'].includes(normalized)) {
+        return 'Active';
+    }
+    if (['0', 'inactive', 'לא פעיל', 'לא פעילה', 'disabled', 'false', 'no', 'off'].includes(normalized)) {
+        return 'Inactive';
+    }
+    return 'Inactive';
 }
 
 function normalizeHelpdeskStatusKey(value) {
@@ -387,14 +403,16 @@ function consumeHelpdeskRateLimit(user, maxAttempts, windowMs) {
 }
 
 function createHelpdeskPool(env = {}) {
+    const host = toTrimmedString(env.LOGS_DB_HOST || env.MYSQL_HOST || env.DB_HOST || '127.0.0.1');
     return mysql.createPool({
-        host: toTrimmedString(env.LOGS_DB_HOST || env.MYSQL_HOST || env.DB_HOST || '127.0.0.1'),
+        host,
         port: toPositiveInteger(env.LOGS_DB_PORT || env.MYSQL_PORT || env.DB_PORT, 3306),
         user: toTrimmedString(env.LOGS_DB_USER || env.MYSQL_USER || env.DB_USER || 'jmassalh_subscribes'),
         password: toTrimmedString(env.LOGS_DB_PASSWORD || env.MYSQL_PASSWORD || env.DB_PASSWORD || 'jmassalh_subscribes!!@@!!'),
         database: toTrimmedString(env.LOGS_DB_NAME || env.MYSQL_DATABASE || env.DB_NAME || 'jmassalh_subscribes'),
         connectionLimit: 5,
-        charset: 'utf8mb4'
+        charset: 'utf8mb4',
+        ...getMysqlTlsOptions(env, host)
     });
 }
 
@@ -737,13 +755,23 @@ async function getTicketStatusesByDepartmentIds(poolOrConn, departmentIds) {
         .filter(Boolean))];
     if (uniqueDepartmentIds.length === 0) return new Map();
     const placeholders = uniqueDepartmentIds.map(() => '?').join(', ');
-    const [rows] = await poolOrConn.query(
-        `SELECT \`id\`, \`department_id\`, \`status_key\`, \`display_label\`, \`color_hex\`, \`sort_order\`, \`is_terminal\`, \`is_default\`
-         FROM \`helpdesk_tickets_statuses\`
-         WHERE \`department_id\` IN (${placeholders})
-         ORDER BY \`department_id\`, \`sort_order\`, \`id\``,
-        uniqueDepartmentIds
-    );
+    let rows;
+    try {
+        [rows] = await poolOrConn.query(
+            `SELECT \`id\`, \`department_id\`, \`status_key\`, \`display_label\`, \`color_hex\`, \`sort_order\`, \`is_terminal\`, \`is_default\`
+             FROM \`helpdesk_tickets_statuses\`
+             WHERE \`department_id\` IN (${placeholders})
+             ORDER BY \`department_id\`, \`sort_order\`, \`id\``,
+            uniqueDepartmentIds
+        );
+    } catch (error) {
+        if (!error || error.errno !== 1146) throw error;
+        console.warn('[HELPDESK] Ticket status table unavailable; using built-in statuses');
+        return new Map(uniqueDepartmentIds.map((departmentId) => [
+            departmentId,
+            cloneDefaultHelpdeskTicketStatuses()
+        ]));
+    }
     const statusesByDepartmentId = new Map();
     for (const departmentId of uniqueDepartmentIds) {
         statusesByDepartmentId.set(departmentId, []);
@@ -1061,6 +1089,14 @@ function registerHelpdeskController(app, deps = {}) {
         };
     }
 
+    createItHelpdeskAgentController({
+        pool,
+        getTablesReady,
+        getHelpdeskUserRole,
+        uploadDir: deps.uploadDir,
+        env,
+    }).registerRoutes(app, requireUser, helpdeskRateLimit(5, 60 * 1000));
+
     // GET /helpdesk/locations - Fetch locations from Google Sheet (HelpDeskLocation sheet, column A)
     registerReadRoute(app, ['/helpdesk/locations', '/notify/helpdesk/locations'], requireUser, helpdeskRateLimit(30, 60 * 1000), async (req, res) => {
         if (typeof buildGoogleSheetGetUrl !== 'function' || typeof fetchWithRetry !== 'function') {
@@ -1315,7 +1351,12 @@ function registerHelpdeskController(app, deps = {}) {
             return res.json({ result: 'success', ongoing, past, assigned, myRole, editorTickets, handlers });
         } catch (error) {
             const message = error && error.message ? error.message : 'Failed to load tickets';
-            console.error('[HELPDESK] Load user tickets error:', message);
+            console.error('[HELPDESK] Load user tickets error:', {
+                code: error && error.code,
+                errno: error && error.errno,
+                sqlState: error && error.sqlState,
+                message
+            });
             return res.status(500).json({ result: 'error', message: 'שגיאה בטעינת הקריאות' });
         }
     });
@@ -1991,7 +2032,7 @@ function registerHelpdeskController(app, deps = {}) {
                 fullName: r.full_name || null,
                 role: r.role,
                 department: r.department,
-                status: r.status || 'Active',
+                status: normalizeHelpdeskUserStatus(r.status),
                 createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
                 departments: [] // filled below
             }));
@@ -2209,8 +2250,14 @@ function registerHelpdeskController(app, deps = {}) {
                     }
                 }
                 if (updateResult.affectedRows === 0) {
-                    await conn.rollback();
-                    return res.status(404).json({ result: 'error', message: 'משתמש לא נמצא' });
+                    const [existingRows] = await conn.query(
+                        'SELECT `id` FROM `helpdesk_users` WHERE `id` = ? LIMIT 1',
+                        [targetId]
+                    );
+                    if (existingRows.length === 0) {
+                        await conn.rollback();
+                        return res.status(404).json({ result: 'error', message: 'משתמש לא נמצא' });
+                    }
                 }
                 await setUserDepartments(conn, targetId, departments);
                 await conn.commit();
@@ -2223,7 +2270,15 @@ function registerHelpdeskController(app, deps = {}) {
             return res.json({ result: 'success' });
         } catch (error) {
             const message = error && error.message ? error.message : 'Failed to update user';
-            console.error('[HELPDESK] Update user error:', message);
+            console.error('[HELPDESK] Update user error:', {
+                code: error && error.code,
+                errno: error && error.errno,
+                sqlState: error && error.sqlState,
+                message
+            });
+            if (error && error.code === 'ER_DUP_ENTRY') {
+                return res.status(409).json({ result: 'error', message: 'שם המשתמש כבר קיים' });
+            }
             return res.status(500).json({ result: 'error', message: 'שגיאה בעדכון המשתמש' });
         }
     });
@@ -2652,6 +2707,8 @@ module.exports = {
         getHelpdeskRoleDepartments,
         canViewDepartmentTickets,
         canManageDepartmentTickets,
+        normalizeHelpdeskUserStatus,
+        getTicketStatusesByDepartmentIds,
         normalizeHelpdeskStatusKey,
         normalizeHelpdeskTicketStatuses,
         getDefaultTicketStatusKey,

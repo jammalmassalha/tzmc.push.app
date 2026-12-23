@@ -59,7 +59,61 @@ IconData? _departmentIconDataFromKey(String? iconKey) {
   return null;
 }
 
-Widget _buildDepartmentIcon(String? iconKey, {double size = 22}) {
+IconData _defaultDepartmentIcon(String? departmentName) {
+  final name = (departmentName ?? '').trim().toLowerCase();
+  if (name.contains('מערכות מידע') ||
+      name.contains('מחשוב') ||
+      name.contains('מחשבים') ||
+      RegExp(r'\bit\b').hasMatch(name) ||
+      name.contains('computer')) {
+    return Icons.computer;
+  }
+  if (name.contains('אחזקה') || name.contains('maintenance')) {
+    return Icons.build;
+  }
+  if (name.contains('בית מרקחת') || name.contains('pharmacy')) {
+    return Icons.local_pharmacy;
+  }
+  if (name.contains('הנדסה רפואית') ||
+      name.contains('ביורפוא') ||
+      name.contains('biomedical')) {
+    return Icons.biotech;
+  }
+  if (name.contains('מוקד') ||
+      name.contains('שירות') ||
+      name.contains('support')) {
+    return Icons.support_agent;
+  }
+  if (name.contains('רפוא') ||
+      name.contains('מרפאה') ||
+      name.contains('medical')) {
+    return Icons.medical_services;
+  }
+  if (name.contains('חשמל') || name.contains('electrical')) {
+    return Icons.electrical_services;
+  }
+  if (name.contains('אינסטלציה') || name.contains('plumbing')) {
+    return Icons.plumbing;
+  }
+  if (name.contains('ניקיון') || name.contains('cleaning')) {
+    return Icons.cleaning_services;
+  }
+  if (name.contains('מחסן') ||
+      name.contains('לוגיסטיקה') ||
+      name.contains('inventory')) {
+    return Icons.inventory_2;
+  }
+  if (name.contains('אבטחה') || name.contains('security')) {
+    return Icons.security;
+  }
+  return Icons.apartment;
+}
+
+Widget _buildDepartmentIcon(
+  String? iconKey, {
+  String? departmentName,
+  double size = 22,
+}) {
   final iconData = _departmentIconDataFromKey(iconKey);
   if (iconData != null) {
     return Icon(iconData, size: size);
@@ -78,7 +132,7 @@ Widget _buildDepartmentIcon(String? iconKey, {double size = 22}) {
     }
     return Text(text, style: TextStyle(fontSize: size));
   }
-  return Icon(Icons.apartment, size: size);
+  return Icon(_defaultDepartmentIcon(departmentName), size: size);
 }
 
 class HelpdeskState {
@@ -737,7 +791,11 @@ class _HelpdeskScreenState extends ConsumerState<HelpdeskScreen>
                       Navigator.of(ctx).pop();
                       _showTicketFormDialog(ctx, dept.name);
                     },
-                    icon: _buildDepartmentIcon(dept.icon, size: 20),
+                    icon: _buildDepartmentIcon(
+                      dept.icon,
+                      departmentName: dept.name,
+                      size: 20,
+                    ),
                     label: Text(dept.name),
                     style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 16)),
@@ -4328,7 +4386,11 @@ class _DepartmentSettingsScreenState
                         itemBuilder: (context, i) {
                           final dept = _departments[i];
                           return ListTile(
-                            leading: _buildDepartmentIcon(dept.icon, size: 24),
+                            leading: _buildDepartmentIcon(
+                              dept.icon,
+                              departmentName: dept.name,
+                              size: 24,
+                            ),
                             title: Text(dept.name,
                                 style: const TextStyle(
                                     fontWeight: FontWeight.bold)),

@@ -11,13 +11,14 @@ pluginManagement {
     includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")
 
     repositories {
-       maven { 
-            url = uri("http://maven.aliyun.com/repository/google") 
-            isAllowInsecureProtocol = true // Added 'is'
+        maven {
+            url = uri("https://maven.aliyun.com/repository/google")
         }
-        maven { 
-            url = uri("http://maven.aliyun.com/repository/gradle-plugin") 
-            isAllowInsecureProtocol = true // Added 'is'
+        maven {
+            url = uri("https://maven.aliyun.com/repository/gradle-plugin")
+        }
+        maven {
+            url = uri("https://maven.aliyun.com/repository/central")
         }
         google()
         mavenCentral()

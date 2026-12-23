@@ -12,6 +12,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../features/it_helpdesk_agent/data/it_helpdesk_agent_response.dart';
 import '../config/app_config.dart';
 import '../models/api_payloads.dart';
 import '../models/chat_models.dart';
@@ -2863,6 +2864,29 @@ class ChatApiService {
     }
     final body = _coerceJsonMap(response.data);
     return AccreditationAgentResponse.fromJson(body);
+  }
+
+  /// Asks the IT helpdesk assistant to search resolved IT tickets and approved
+  /// knowledge files for troubleshooting guidance.
+  Future<ItHelpdeskAgentResponse> askItHelpdeskAgent(String question) async {
+    final response = await _client.post<Map<String, dynamic>>(
+      ApiEndpoints.itHelpdeskAgent,
+      data: {'question': question},
+      options: Options(
+        receiveTimeout: NetworkTimeouts.aiAgentTimeout,
+        sendTimeout: NetworkTimeouts.aiAgentTimeout,
+      ),
+      retryOptions: const RetryOptions(
+        retries: 1,
+        timeout: NetworkTimeouts.aiAgentTimeout,
+      ),
+    );
+    if (!response.isSuccessful) {
+      throw ApiException(
+        _extractErrorMessage(response.data, 'שגיאה בשאילתת סוכן מערכות מידע'),
+      );
+    }
+    return ItHelpdeskAgentResponse.fromJson(_coerceJsonMap(response.data));
   }
 }
 

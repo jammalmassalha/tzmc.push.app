@@ -1,4 +1,5 @@
 import mysql, { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { getMysqlTlsOptions } from '../../utils/mysql-tls-options';
 
 export interface MysqlLogsConfig {
   host: string;
@@ -425,7 +426,8 @@ export class MysqlLogsService {
       password: config.password,
       database: config.database,
       connectionLimit: config.connectionLimit,
-      charset: 'utf8mb4'
+      charset: 'utf8mb4',
+      ...getMysqlTlsOptions(process.env, config.host)
     });
     void this.ensureImageUrlColumn();
     void this.ensureFileUrlColumn();

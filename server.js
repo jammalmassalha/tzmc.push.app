@@ -33,6 +33,10 @@ const { initializeShuttleShiftOptionsTable } = require('./backend/services/shutt
 const { registerHelpdeskController } = require('./backend/controllers/helpdesk.controller');
 const { createAccreditationAgentController } = require('./backend/controllers/accreditation-agent.controller');
 const { extractUsersUploadIdentityCandidatesFromFiles } = require('./backend/utils/users-upload-identity');
+const {
+    parseAllowedOrigins,
+    isCorsOriginAllowed
+} = require('./backend/utils/cors-origin-policy');
 const { registerReadRoute, registerReadRouteWithPostAlias } = require('./backend/utils/read-route');
 const {
     createSheetIntegrationServiceFromEnv,
@@ -154,6 +158,16 @@ const DEFAULT_ALLOWED_HOSTS = ['tzmc.app', 'www.tzmc.app', '*.tzmc.app', 'tzmc.c
 const ALLOWED_HOSTS = buildHostAllowlist(
     String(process.env.ALLOWED_HOSTS || DEFAULT_ALLOWED_HOSTS.join(','))
 );
+const DEFAULT_CORS_ALLOWED_ORIGINS = [
+    'https://app.tzmc.app',
+    'https://tzmc.app',
+    'https://www.tzmc.app',
+    'https://tzmc.co.il',
+    'https://www.tzmc.co.il'
+];
+const CORS_ALLOWED_ORIGINS = parseAllowedOrigins(
+    process.env.CORS_ALLOWED_ORIGINS || DEFAULT_CORS_ALLOWED_ORIGINS.join(',')
+);
 if (!ALLOWED_HOSTS.allowAny) {
     console.log(`[HOST-GUARD] Allowed exact hosts: ${[...ALLOWED_HOSTS.exactHosts].join(', ') || '(none)'}`);
     if (ALLOWED_HOSTS.wildcardSuffixes.length) {
@@ -267,24 +281,16 @@ function parseHostHeaderValues(rawValue) {
 // --- CORS CONFIGURATION (MUST RUN BEFORE HOST-GUARD AND ALL OTHER MIDDLEWARE) ---
 // When the browser sends credentialed requests (withCredentials/credentials:'include'),
 // the response must echo a specific origin – the wildcard '*' is not allowed. We
-// reflect the request origin if it is allowed by the host allowlist (which already
-// covers tzmc.app, www.tzmc.app, *.tzmc.app, tzmc.co.il, www.tzmc.co.il, *.tzmc.co.il, localhost, etc.).
+// reflect explicitly configured origins, or origins whose host is accepted by
+// the host allowlist. CORS_ALLOWED_ORIGINS is separate so a narrow production
+// ALLOWED_HOSTS setting does not accidentally block the Flutter web origin.
 const corsOptions = {
     origin: (origin, callback) => {
        if (!origin) {
            // Same-origin / non-browser requests (curl, server-to-server) – allow.
            return callback(null, true);
        }
-       let originHost = '';
-       try {
-           originHost = new URL(origin).hostname;
-       } catch (_) {
-           originHost = '';
-       }
-       if (!originHost) {
-           return callback(null, false);
-       }
-       if (isAllowedHost(originHost)) {
+       if (isCorsOriginAllowed(origin, CORS_ALLOWED_ORIGINS, isAllowedHost)) {
            // Reflect the exact origin so credentialed requests pass the preflight.
            return callback(null, true);
        }
@@ -330,15 +336,19 @@ app.use((req, res, next) => {
        if (!res.getHeader('Access-Control-Allow-Credentials')) {
            // The cors middleware should have set this, but ensure it's present
            // for cross-origin credentialed requests
-           let originHost = '';
+           let originAllowed = false;
            try {
-               originHost = new URL(origin).hostname;
+               originAllowed = isCorsOriginAllowed(
+                   origin,
+                   CORS_ALLOWED_ORIGINS,
+                   isAllowedHost
+               );
            } catch (_) {
-               originHost = '';
+               originAllowed = false;
            }
             
-           // Only if the origin is allowed
-           if (originHost && isAllowedHost(originHost)) {
+           // Only set credentials for an explicitly allowed CORS origin.
+           if (origin && originAllowed) {
                res.setHeader('Access-Control-Allow-Credentials', 'true');
            }
        }
@@ -8106,6 +8116,7 @@ registerReadRoute(
 registerHelpdeskController(app, {
     requireAuthorizedUser,
     env: process.env,
+    uploadDir,
     buildGoogleSheetGetUrl,
     fetchWithRetry,
     sendPushNotificationToUser,

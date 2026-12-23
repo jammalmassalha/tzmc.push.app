@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.MysqlLogsService = void 0;
 exports.createMysqlLogsServiceFromEnv = createMysqlLogsServiceFromEnv;
 const promise_1 = __importDefault(require("mysql2/promise"));
+const mysql_tls_options_1 = require("../../utils/mysql-tls-options");
 function toTrimmedString(value) {
     return String(value ?? '').trim();
 }
@@ -294,7 +295,8 @@ class MysqlLogsService {
             password: config.password,
             database: config.database,
             connectionLimit: config.connectionLimit,
-            charset: 'utf8mb4'
+            charset: 'utf8mb4',
+            ...(0, mysql_tls_options_1.getMysqlTlsOptions)(process.env, config.host)
         });
         void this.ensureImageUrlColumn();
         void this.ensureFileUrlColumn();

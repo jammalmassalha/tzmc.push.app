@@ -62,9 +62,9 @@
 	<string>האפליקציה משתמשת במיקום כדי לאפשר לך לשתף את מיקומך בצ׳אט.</string>
 	<!-- Required by image_picker for camera and photo-library access -->
 	<key>NSCameraUsageDescription</key>
-	<string>האפליקציה זקוקה לגישה למצלמה כדי לצלם תמונות לשליחה בצ׳אט.</string>
+	<string>האפליקציה זקוקה לגישה למצלמה כדי לסרוק ברקודים ולצלם תמונות לשליחה בצ׳אט.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>האפליקציה זקוקה לגישה לגלריה כדי לשלוח תמונות בצ׳אט.</string>
+	<string>האפליקציה זקוקה לגישה לגלריה כדי לזהות טקסט בתמונות ולשלוח תמונות בצ׳אט.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>האפליקציה זקוקה לגישה לגלריה כדי לשמור תמונות.</string>
 	<!-- Declare no non-exempt encryption to skip App Store export-compliance
