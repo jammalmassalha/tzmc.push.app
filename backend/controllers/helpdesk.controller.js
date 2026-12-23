@@ -1,6 +1,7 @@
 const mysql = require('mysql2/promise');
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 const { getMysqlTlsOptions } = require('../utils/mysql-tls-options');
+const { getRateLimitIpKey } = require('../utils/rate-limit-ip-key');
 const {
     getDepartmentAllowedUsersWithRoles,
     setDepartmentPermissionsWithRoles,
@@ -198,13 +199,37 @@ function isMissingHelpdeskUsersStatusColumnError(err) {
 
 async function tryAddHelpdeskUsersStatusColumn(pool) {
     try {
-        await pool.execute("ALTER TABLE `helpdesk_users` ADD COLUMN `status` VARCHAR(16) NOT NULL DEFAULT 'Active' AFTER `department`");
+        await ensureHelpdeskUsersStatusColumn(pool);
         return true;
     } catch (err) {
-        // ER_DUP_FIELDNAME (1060) — column already exists.
-        if (err && err.errno === 1060) return true;
         return false;
     }
+}
+
+async function ensureHelpdeskUsersStatusColumn(pool) {
+    const [columns] = await pool.query('SHOW COLUMNS FROM `helpdesk_users`');
+    const statusColumn = columns.find((column) =>
+        toTrimmedString(column.Field || column.field).toLowerCase() === 'status'
+    );
+
+    if (!statusColumn) {
+        await pool.execute(
+            "ALTER TABLE `helpdesk_users` ADD COLUMN `status` VARCHAR(16) NOT NULL DEFAULT 'Active' AFTER `department`"
+        );
+        return;
+    }
+
+    const type = toTrimmedString(statusColumn.Type || statusColumn.type).toLowerCase();
+    const varcharLength = /^varchar\((\d+)\)/.exec(type);
+    if (varcharLength && Number(varcharLength[1]) >= 16) return;
+    if (type === 'text' || type === 'mediumtext' || type === 'longtext') return;
+
+    await pool.execute(
+        "UPDATE `helpdesk_users` SET `status` = 'Active' WHERE `status` IS NULL"
+    );
+    await pool.execute(
+        "ALTER TABLE `helpdesk_users` MODIFY COLUMN `status` VARCHAR(16) NOT NULL DEFAULT 'Active'"
+    );
 }
 
 function parseJsonObject(value, fallbackValue = null) {
@@ -545,14 +570,11 @@ async function ensureHelpdeskTables(pool) {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `, 'helpdesk_users');
 
-    // Migration: add status column to existing helpdesk_users tables
+    // Add or widen legacy status columns so Active/Inactive fit on existing DBs.
     try {
-        await pool.execute(`ALTER TABLE \`helpdesk_users\` ADD COLUMN \`status\` VARCHAR(16) NOT NULL DEFAULT 'Active' AFTER \`department\``);
+        await ensureHelpdeskUsersStatusColumn(pool);
     } catch (err) {
-        // ER_DUP_FIELDNAME (1060) — column already exists, safe to ignore
-        if (!(err && err.errno === 1060)) {
-            console.error('[HELPDESK] Migration helpdesk_users status column error:', err && err.message ? err.message : err);
-        }
+        console.error('[HELPDESK] Migration helpdesk_users status column error:', err && err.message ? err.message : err);
     }
 
     await safeCreateTable(`
@@ -1050,10 +1072,9 @@ function registerHelpdeskController(app, deps = {}) {
     const helpdeskAdminMutationIpRateLimit = rateLimit({
         windowMs: 60 * 1000,
         limit: 10,
-		validate: { keyGeneratorIpFallback: false },
         standardHeaders: true,
         legacyHeaders: false,
-        keyGenerator: (req) => req.ip || req.socket && req.socket.remoteAddress || 'helpdesk-admin',
+        keyGenerator: getRateLimitIpKey,
         handler: (_req, res, _next, options) => {
             const retryAfterSeconds = Math.ceil(options.windowMs / 1000);
             res.setHeader('Retry-After', String(retryAfterSeconds));
@@ -1068,10 +1089,9 @@ function registerHelpdeskController(app, deps = {}) {
     const helpdeskReadIpRateLimit = rateLimit({
         windowMs: 60 * 1000,
         limit: 60,
-		validate: { keyGeneratorIpFallback: false },
         standardHeaders: true,
         legacyHeaders: false,
-        keyGenerator: (req) => req.ip || req.socket && req.socket.remoteAddress || 'helpdesk-read',
+        keyGenerator: getRateLimitIpKey,
         handler: (_req, res, _next, options) => {
             const retryAfterSeconds = Math.ceil(options.windowMs / 1000);
             res.setHeader('Retry-After', String(retryAfterSeconds));
@@ -2731,6 +2751,7 @@ module.exports = {
         canViewDepartmentTickets,
         canManageDepartmentTickets,
         normalizeHelpdeskUserStatus,
+        ensureHelpdeskUsersStatusColumn,
         ensureHelpdeskUserDepartmentsTable,
         getTicketStatusesByDepartmentIds,
         normalizeHelpdeskStatusKey,
