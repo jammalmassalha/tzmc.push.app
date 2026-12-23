@@ -34,6 +34,20 @@ function toBoolean(value) {
     return normalized === 'true' || normalized === '1' || normalized === 'yes' || normalized === 'on';
 }
 
+function normalizeHelpdeskUserStatus(value) {
+    if (value === true || value === 1) return 'Active';
+    if (value === false || value === 0) return 'Inactive';
+    const normalized = toTrimmedString(value).toLowerCase();
+    if (!normalized) return 'Active';
+    if (['1', 'active', 'פעיל', 'פעילה', 'enabled', 'true', 'yes', 'on'].includes(normalized)) {
+        return 'Active';
+    }
+    if (['0', 'inactive', 'לא פעיל', 'לא פעילה', 'disabled', 'false', 'no', 'off'].includes(normalized)) {
+        return 'Inactive';
+    }
+    return 'Inactive';
+}
+
 function normalizeHelpdeskStatusKey(value) {
     const raw = toTrimmedString(value).toLowerCase();
     if (!raw) return '';
@@ -2000,7 +2014,7 @@ function registerHelpdeskController(app, deps = {}) {
                 fullName: r.full_name || null,
                 role: r.role,
                 department: r.department,
-                status: r.status || 'Active',
+                status: normalizeHelpdeskUserStatus(r.status),
                 createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
                 departments: [] // filled below
             }));
@@ -2218,8 +2232,14 @@ function registerHelpdeskController(app, deps = {}) {
                     }
                 }
                 if (updateResult.affectedRows === 0) {
-                    await conn.rollback();
-                    return res.status(404).json({ result: 'error', message: 'משתמש לא נמצא' });
+                    const [existingRows] = await conn.query(
+                        'SELECT `id` FROM `helpdesk_users` WHERE `id` = ? LIMIT 1',
+                        [targetId]
+                    );
+                    if (existingRows.length === 0) {
+                        await conn.rollback();
+                        return res.status(404).json({ result: 'error', message: 'משתמש לא נמצא' });
+                    }
                 }
                 await setUserDepartments(conn, targetId, departments);
                 await conn.commit();
@@ -2232,7 +2252,15 @@ function registerHelpdeskController(app, deps = {}) {
             return res.json({ result: 'success' });
         } catch (error) {
             const message = error && error.message ? error.message : 'Failed to update user';
-            console.error('[HELPDESK] Update user error:', message);
+            console.error('[HELPDESK] Update user error:', {
+                code: error && error.code,
+                errno: error && error.errno,
+                sqlState: error && error.sqlState,
+                message
+            });
+            if (error && error.code === 'ER_DUP_ENTRY') {
+                return res.status(409).json({ result: 'error', message: 'שם המשתמש כבר קיים' });
+            }
             return res.status(500).json({ result: 'error', message: 'שגיאה בעדכון המשתמש' });
         }
     });
@@ -2661,6 +2689,7 @@ module.exports = {
         getHelpdeskRoleDepartments,
         canViewDepartmentTickets,
         canManageDepartmentTickets,
+        normalizeHelpdeskUserStatus,
         normalizeHelpdeskStatusKey,
         normalizeHelpdeskTicketStatuses,
         getDefaultTicketStatusKey,

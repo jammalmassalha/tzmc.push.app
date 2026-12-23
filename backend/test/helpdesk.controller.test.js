@@ -6,12 +6,22 @@ const {
     getHelpdeskRoleDepartments,
     canViewDepartmentTickets,
     canManageDepartmentTickets,
+    normalizeHelpdeskUserStatus,
     normalizeHelpdeskStatusKey,
     normalizeHelpdeskTicketStatuses,
     getDefaultTicketStatusKey,
     isTerminalTicketStatus,
   },
 } = require('../controllers/helpdesk.controller');
+
+test('helpdesk user status normalization handles database and legacy status values', () => {
+  assert.equal(normalizeHelpdeskUserStatus('Active'), 'Active');
+  assert.equal(normalizeHelpdeskUserStatus('פעיל'), 'Active');
+  assert.equal(normalizeHelpdeskUserStatus(1), 'Active');
+  assert.equal(normalizeHelpdeskUserStatus(false), 'Inactive');
+  assert.equal(normalizeHelpdeskUserStatus('0'), 'Inactive');
+  assert.equal(normalizeHelpdeskUserStatus(null), 'Active');
+});
 
 test('helpdesk department helpers resolve multi-department membership', () => {
   assert.deepEqual(

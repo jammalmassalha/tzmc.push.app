@@ -812,13 +812,28 @@ String _normalizeHelpdeskUserRole(String? value) {
 }
 
 String _normalizeHelpdeskUserStatus(dynamic value) {
+  if (value == true) return 'Active';
+  if (value == false) return 'Inactive';
+  if (value == null) return 'Active';
   final normalized = value?.toString().trim().toLowerCase() ?? '';
   switch (normalized) {
     case '1':
     case 'active':
+    case 'פעיל':
+    case 'פעילה':
+    case 'enabled':
+    case 'true':
+    case 'yes':
+    case 'on':
       return 'Active';
     case '0':
     case 'inactive':
+    case 'לא פעיל':
+    case 'לא פעילה':
+    case 'disabled':
+    case 'false':
+    case 'no':
+    case 'off':
       return 'Inactive';
     default:
       return 'Inactive';
