@@ -58,6 +58,64 @@ test('updateSubscribeUserProfilePicture returns null when no Subscribe row match
   assert.equal(result, null);
 });
 
+test('ensureSubscribeTable preserves the existing primary key and adds a unique User index', async () => {
+  const executes = [];
+  const service = Object.create(MysqlLogsService.prototype);
+  service.pool = {
+    execute: async (sql) => {
+      executes.push(sql);
+      return [[], undefined];
+    },
+    query: async (sql) => {
+      if (/SHOW INDEX FROM `Subscribe`/.test(sql)) {
+        return [[{ Column_name: 'RowID', Non_unique: 0, Key_name: 'PRIMARY' }], undefined];
+      }
+      if (/SHOW COLUMNS FROM `Subscribe`/.test(sql)) {
+        return [[
+          'RowID', 'DateTimeRegistration', 'User', 'PushType', 'AuthJson', 'AuthJsonPc',
+          'FullName', 'Staus', 'ExeptionStatus', 'ExeptionName', 'Upic', '2FA',
+          'FlutterMobile', 'FlutterWeb', 'YearOfBirth', 'UserName', 'UpdatedAt',
+        ].map((Field) => ({ Field })), undefined];
+      }
+      return [[], undefined];
+    },
+  };
+
+  await service.ensureSubscribeTable();
+
+  assert.ok(executes.some((sql) => /ADD UNIQUE INDEX `idx_subscribe_user` \(`User`\)/.test(sql)));
+  assert.ok(!executes.some((sql) => /DROP PRIMARY KEY|ADD PRIMARY KEY/.test(sql)));
+  assert.ok(executes.some((sql) => /DELETE s1 FROM `Subscribe`/.test(sql)));
+});
+
+test('ensureSubscribeTable does not rewrite keys when User is already unique', async () => {
+  const executes = [];
+  const service = Object.create(MysqlLogsService.prototype);
+  service.pool = {
+    execute: async (sql) => {
+      executes.push(sql);
+      return [[], undefined];
+    },
+    query: async (sql) => {
+      if (/SHOW INDEX FROM `Subscribe`/.test(sql)) {
+        return [[{ Column_name: 'User', Non_unique: 0, Key_name: 'idx_subscribe_user' }], undefined];
+      }
+      if (/SHOW COLUMNS FROM `Subscribe`/.test(sql)) {
+        return [[
+          'RowID', 'DateTimeRegistration', 'User', 'PushType', 'AuthJson', 'AuthJsonPc',
+          'FullName', 'Staus', 'ExeptionStatus', 'ExeptionName', 'Upic', '2FA',
+          'FlutterMobile', 'FlutterWeb', 'YearOfBirth', 'UserName', 'UpdatedAt',
+        ].map((Field) => ({ Field })), undefined];
+      }
+      return [[], undefined];
+    },
+  };
+
+  await service.ensureSubscribeTable();
+
+  assert.ok(!executes.some((sql) => /DROP PRIMARY KEY|ADD PRIMARY KEY|DELETE s1 FROM `Subscribe`/.test(sql)));
+});
+
 test('markMessagesDelivered stamps receiveDateTime only for undelivered messages in the chat', async () => {
   const executeCalls = [];
   const service = createService({
