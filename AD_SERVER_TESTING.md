@@ -38,7 +38,7 @@ Before testing, ensure you have password reset requests in VERIFIED state:
 # Or insert directly into database:
 
 mysql -h localhost -u jmassalh_subscribes -p jmassalh_subscribes
-# Password: jmassalh_subscribes!!@@!!
+# Retrieve the password from the approved server-side secret store.
 
 INSERT INTO password_reset_requests 
 (user_id, request_type, status, birth_year, birth_year_verified, expires_at, created_at)

@@ -173,7 +173,7 @@ export function createPhoneAuditMiddleware() {
 
       if (hasPhone && action) {
         const entry: PhoneAccessAuditLog = {
-          user_id: (req as any).user?.id || 'anonymous',
+          user_id: resolveAuditUserId(req),
           action: action,
           target_user_id: extractTargetUserId(req),
           masked_phone: extractMaskedPhone(responseBody),
@@ -195,6 +195,16 @@ export function createPhoneAuditMiddleware() {
 
     next();
   };
+}
+
+function resolveAuditUserId(req: Request): string {
+  const userReq = req as any;
+  return String(
+    userReq.authUser ||
+    userReq.resolvedUser ||
+    userReq.user?.id ||
+    'anonymous'
+  );
 }
 
 /**
@@ -294,11 +304,12 @@ function getClientIp(req: Request): string {
 function previewRequestBody(body: any): string | undefined {
   if (!body) return undefined;
 
-  // Sanitize body - remove actual phone/password/token
-  const sanitized = JSON.stringify(body)
-    .replace(/"phone":\s*"[^"]*"/g, '"phone":"***"')
-    .replace(/"password":\s*"[^"]*"/g, '"password":"***"')
-    .replace(/"token":\s*"[^"]*"/g, '"token":"***"');
+  const sanitized = JSON.stringify(body, (key, value) => {
+    if (/(phone|password|token|auth|secret|birth|year|email|user|identity|address|ssn)/i.test(key)) {
+      return '***';
+    }
+    return value;
+  });
 
   // Truncate to 200 chars
   if (sanitized.length > 200) {
@@ -307,6 +318,11 @@ function previewRequestBody(body: any): string | undefined {
 
   return sanitized;
 }
+
+export const __test__ = {
+  previewRequestBody,
+  resolveAuditUserId
+};
 
 /**
  * Assess risk level based on context

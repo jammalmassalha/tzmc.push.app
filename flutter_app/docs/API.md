@@ -485,6 +485,11 @@ POST /upload
 Content-Type: multipart/form-data
 ```
 
+Requires an authenticated session. The `/notify/upload` alias has the same
+requirements. Accepted main files are images and PDFs; an optional thumbnail
+must be an image. Each file is limited to 40 MiB and is content-checked before
+it is accepted.
+
 **Form Fields:**
 - `file` - Main file to upload
 - `thumbnail` - Optional thumbnail for images
@@ -505,9 +510,11 @@ POST /notify/upload/users
 Content-Type: multipart/form-data
 ```
 
+Requires an authenticated session.
+
 **Form Fields:**
 - `file` - Profile image file to upload
-- `user` / `username` / `phone` - Optional user identifier when no authenticated session is present
+- `user` / `username` / `phone` - Optional user identifier; if supplied, it must match the authenticated session
 
 **Response:**
 ```json

@@ -1,7 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { MysqlLogsService } = require('../dist/services/mysql-logs.service');
+const {
+  MysqlLogsService,
+  createMysqlLogsServiceFromEnv,
+} = require('../dist/services/mysql-logs.service');
 
 function createService({ queryImpl, executeImpl } = {}) {
   const service = Object.create(MysqlLogsService.prototype);
@@ -12,6 +15,13 @@ function createService({ queryImpl, executeImpl } = {}) {
   service.ensureSubscribeTable = async () => {};
   return service;
 }
+
+test('database service refuses to use an embedded fallback password', () => {
+  assert.throws(
+    () => createMysqlLogsServiceFromEnv({}),
+    /LOGS_DB_PASSWORD .* must be configured/,
+  );
+});
 
 test('updateSubscribeUserProfilePicture resolves Subscribe rows by user aliases and updates Upic', async () => {
   let queryCall = null;

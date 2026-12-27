@@ -429,11 +429,15 @@ function consumeHelpdeskRateLimit(user, maxAttempts, windowMs) {
 
 function createHelpdeskPool(env = {}) {
     const host = toTrimmedString(env.LOGS_DB_HOST || env.MYSQL_HOST || env.DB_HOST || '127.0.0.1');
+    const password = toTrimmedString(env.LOGS_DB_PASSWORD || env.MYSQL_PASSWORD || env.DB_PASSWORD);
+    if (!password) {
+        throw new Error('LOGS_DB_PASSWORD (or MYSQL_PASSWORD/DB_PASSWORD) must be configured for the Helpdesk database');
+    }
     return mysql.createPool({
         host,
         port: toPositiveInteger(env.LOGS_DB_PORT || env.MYSQL_PORT || env.DB_PORT, 3306),
         user: toTrimmedString(env.LOGS_DB_USER || env.MYSQL_USER || env.DB_USER || 'jmassalh_subscribes'),
-        password: toTrimmedString(env.LOGS_DB_PASSWORD || env.MYSQL_PASSWORD || env.DB_PASSWORD || 'jmassalh_subscribes!!@@!!'),
+        password,
         database: toTrimmedString(env.LOGS_DB_NAME || env.MYSQL_DATABASE || env.DB_NAME || 'jmassalh_subscribes'),
         connectionLimit: 5,
         charset: 'utf8mb4',
@@ -2752,6 +2756,7 @@ module.exports = {
         canManageDepartmentTickets,
         normalizeHelpdeskUserStatus,
         ensureHelpdeskUsersStatusColumn,
+        createHelpdeskPool,
         ensureHelpdeskUserDepartmentsTable,
         getTicketStatusesByDepartmentIds,
         normalizeHelpdeskStatusKey,

@@ -8,6 +8,7 @@ const {
     canManageDepartmentTickets,
     normalizeHelpdeskUserStatus,
     ensureHelpdeskUsersStatusColumn,
+    createHelpdeskPool,
     ensureHelpdeskUserDepartmentsTable,
     getTicketStatusesByDepartmentIds,
     normalizeHelpdeskStatusKey,
@@ -26,6 +27,7 @@ test('helpdesk user status normalization handles database and legacy status valu
   assert.equal(normalizeHelpdeskUserStatus(null), 'Active');
 });
 
+<<<<<<< HEAD
 test('helpdesk status migration widens legacy columns so Active and Inactive fit', async () => {
   const statements = [];
   await ensureHelpdeskUsersStatusColumn({
@@ -59,6 +61,13 @@ test('helpdesk status migration adds a missing column', async () => {
   });
 
   assert.match(executedSql, /ADD COLUMN `status` VARCHAR\(16\) NOT NULL DEFAULT 'Active'/);
+});
+
+test('Helpdesk database pool refuses an embedded fallback password', () => {
+  assert.throws(
+    () => createHelpdeskPool({}),
+    /LOGS_DB_PASSWORD .* must be configured/,
+  );
 });
 
 test('ticket status lookup falls back to built-in statuses when its table is missing', async () => {
