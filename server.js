@@ -2,9 +2,12 @@ const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
 const vapidKeys = {
-    publicKey: process.env.VAPID_PUBLIC_KEY || "BNgK2Le8hUyXIrFeuHJJsHwjOUkK5y5bf46QH80Ybd1AoQFfQDEanVCfjo9HwqdJwWoD2-2pxxgTRdTasf9YYMk",
-    privateKey: process.env.VAPID_PRIVATE_KEY || "fMQqCaakMboV7LEV57wJhxPAdyppOBRDBjRDVQBxg1s"
+    publicKey: String(process.env.VAPID_PUBLIC_KEY || '').trim(),
+    privateKey: String(process.env.VAPID_PRIVATE_KEY || '').trim()
 };
+if (!vapidKeys.publicKey || !vapidKeys.privateKey) {
+    throw new Error('VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be configured in the server environment');
+}
 const express = require('express');
 const http = require('http');
 const webpush = require('web-push');
@@ -18,6 +21,7 @@ const { rateLimit } = require('express-rate-limit');
 const { Server: SocketIOServer } = require('socket.io');
 const { Worker } = require('node:worker_threads');
 const { createAuthorizedUserMiddleware } = require('./backend/middleware/authorized-user.middleware');
+const { resolveAuthorizedUser: resolveSessionAuthorizedUser } = require('./backend/utils/authorized-user-resolution');
 const { createPhoneAuditMiddleware, PhoneAccessAuditLogger, AUDIT_TABLE_MIGRATION } = require('./backend/dist/middleware/phone-audit.middleware');
 const { registerAuthController } = require('./backend/controllers/auth.controller');
 const fcmSender = require('./backend/services/fcm-sender');
@@ -506,6 +510,9 @@ app.use(bodyParser.urlencoded({ limit: '350mb', extended: true }));
 
 // ── Phone Number Access Audit Middleware ──
 PhoneAccessAuditLogger.initialize(mysqlLogsService.pool);
+void mysqlLogsService.pool.execute(AUDIT_TABLE_MIGRATION).catch((error) => {
+    console.error('[AUDIT] Failed to ensure phone access audit table:', error && error.message ? error.message : error);
+});
 app.use(createPhoneAuditMiddleware());
 
 if (!fs.existsSync(uploadDir)) {
@@ -730,8 +737,14 @@ const storage = multer.diskStorage({
     cb(null, buildSafeUploadFilename(file));
   }
 });
+const MAX_UPLOAD_FILE_SIZE_BYTES = 40 * 1024 * 1024;
 const upload = multer({
     storage: storage,
+    limits: {
+        fileSize: MAX_UPLOAD_FILE_SIZE_BYTES,
+        files: 2,
+        fields: 20
+    },
     fileFilter: (req, file, cb) => {
         if (!file || !file.fieldname) {
             return cb(new Error('Invalid upload payload'));
@@ -1112,7 +1125,6 @@ const SESSION_SIGNING_SECRET = String(
     process.env.SESSION_SIGNING_SECRET ||
     APP_SERVER_TOKEN ||
     CHECK_QUEUE_SERVER_TOKEN ||
-    vapidKeys.privateKey ||
     ''
 ).trim();
 const SESSION_JWE_SECRET = String(
@@ -2341,30 +2353,7 @@ function extractSessionFromRequest(req) { return sessionService.extractSessionFr
 function extractSessionUserFromRequest(req) { return sessionService.extractSessionUserFromRequest(req); }
 
 function resolveAuthorizedUser(req, candidateUser, options = {}) {
-    const required = options.required !== false;
-    const sessionUser = normalizeUserCandidate(req && req.authUser);
-    const requestedUser = normalizeUserCandidate(candidateUser);
-
-    if (sessionUser) {
-        if (requestedUser && requestedUser !== sessionUser) {
-            return {
-                user: '',
-                error: 'User mismatch',
-                status: 403
-            };
-        }
-        return { user: sessionUser, error: '', status: 200 };
-    }
-
-    if (!requestedUser && required) {
-        return {
-            user: '',
-            error: 'Missing user',
-            status: 400
-        };
-    }
-
-    return { user: requestedUser, error: '', status: 200 };
+    return resolveSessionAuthorizedUser(req, candidateUser, options, normalizeUserCandidate);
 }
 
 const authorizedUserMiddleware = createAuthorizedUserMiddleware({
@@ -8304,8 +8293,13 @@ async function handleUsersUploadRequest(req, res) {
     });
 }
 
-app.post(['/upload', '/notify/upload'], uploadFieldsValidated, handleGenericUploadRequest);
-app.post(['/upload/users', '/notify/upload/users'], usersUploadLimiter, uploadFieldsValidated, handleUsersUploadRequest);
+const requireUploadSession = requireAuthorizedUser({
+    required: true,
+    onError: (_req, res, resolution) =>
+        res.status(resolution.status || 401).json({ error: resolution.error })
+});
+app.post(['/upload', '/notify/upload'], requireUploadSession, uploadFieldsValidated, handleGenericUploadRequest);
+app.post(['/upload/users', '/notify/upload/users'], requireUploadSession, usersUploadLimiter, uploadFieldsValidated, handleUsersUploadRequest);
 
 app.post(
     ['/reply', '/notify/reply'],

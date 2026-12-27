@@ -6,11 +6,14 @@ const config = {
     host: process.env.LOGS_DB_HOST || '127.0.0.1',
     port: parseInt(process.env.LOGS_DB_PORT || '3306'),
     user: process.env.LOGS_DB_USER || 'jmassalh_subscribes',
-    password: process.env.LOGS_DB_PASSWORD || 'jmassalh_subscribes!!@@!!',
+    password: process.env.LOGS_DB_PASSWORD || '',
     database: process.env.LOGS_DB_NAME || 'jmassalh_subscribes'
 };
 
 async function runMigration() {
+    if (!config.password) {
+        throw new Error('Set LOGS_DB_PASSWORD in the environment before running this migration');
+    }
     let connection;
     try {
         console.log(`\n🔧 Connecting to database: ${config.database} @ ${config.host}:${config.port}`);

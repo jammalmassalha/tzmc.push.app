@@ -6,7 +6,7 @@
  * Integrates with Express to log every request that touches PII
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.AUDIT_TABLE_MIGRATION = exports.PhoneAccessAuditLogger = void 0;
+exports.AUDIT_TABLE_MIGRATION = exports.__test__ = exports.PhoneAccessAuditLogger = void 0;
 exports.createPhoneAuditMiddleware = createPhoneAuditMiddleware;
 exports.setupPhoneAudit = setupPhoneAudit;
 /**
@@ -132,7 +132,7 @@ function createPhoneAuditMiddleware() {
             const action = detectPhoneAction(req.method, req.path);
             if (hasPhone && action) {
                 const entry = {
-                    user_id: req.user?.id || 'anonymous',
+                    user_id: resolveAuditUserId(req),
                     action: action,
                     target_user_id: extractTargetUserId(req),
                     masked_phone: extractMaskedPhone(responseBody),
@@ -151,6 +151,13 @@ function createPhoneAuditMiddleware() {
         };
         next();
     };
+}
+function resolveAuditUserId(req) {
+    const userReq = req;
+    return String(userReq.authUser ||
+        userReq.resolvedUser ||
+        userReq.user?.id ||
+        'anonymous');
 }
 /**
  * Detect if response contains phone number data
@@ -244,17 +251,22 @@ function getClientIp(req) {
 function previewRequestBody(body) {
     if (!body)
         return undefined;
-    // Sanitize body - remove actual phone/password/token
-    const sanitized = JSON.stringify(body)
-        .replace(/"phone":\s*"[^"]*"/g, '"phone":"***"')
-        .replace(/"password":\s*"[^"]*"/g, '"password":"***"')
-        .replace(/"token":\s*"[^"]*"/g, '"token":"***"');
+    const sanitized = JSON.stringify(body, (key, value) => {
+        if (/(phone|password|token|auth|secret|birth|year|email|user|identity|address|ssn)/i.test(key)) {
+            return '***';
+        }
+        return value;
+    });
     // Truncate to 200 chars
     if (sanitized.length > 200) {
         return sanitized.substring(0, 200) + '...';
     }
     return sanitized;
 }
+exports.__test__ = {
+    previewRequestBody,
+    resolveAuditUserId
+};
 /**
  * Assess risk level based on context
  */
