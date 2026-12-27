@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const {
   __test__: {
     getHelpdeskRoleDepartments,
+    getHelpdeskUserRole,
+    fullNameHasItDepartment,
     canViewDepartmentTickets,
     canManageDepartmentTickets,
     normalizeHelpdeskUserStatus,
@@ -117,6 +119,31 @@ test('helpdesk department helpers resolve multi-department membership', () => {
     }),
     ['מערכות מידע'],
   );
+});
+
+test('full names from the Subscribe table grant IT department membership', () => {
+  assert.equal(
+    fullNameHasItDepartment('איהם חוסין (מערכות מידע  -  עובד/ת מנמ"ש'),
+    true,
+  );
+  assert.equal(fullNameHasItDepartment('איהם חוסין (אחזקה - עובד)'), false);
+});
+
+test('server role fallback recognizes IT users absent from helpdesk_users', async () => {
+  const pool = {
+    query: async (sql) => {
+      if (sql.includes('FROM `helpdesk_users`')) return [[]];
+      if (sql.includes('FROM `Subscribe`')) {
+        return [[{ FullName: 'איהם חוסין (מערכות מידע  -  עובד/ת מנמ"ש)' }]];
+      }
+      throw new Error(`Unexpected query: ${sql}`);
+    },
+  };
+
+  const role = await getHelpdeskUserRole(pool, '0546799693');
+  assert.equal(role.role, 'Editor');
+  assert.equal(role.department, 'מערכות מידע');
+  assert.deepEqual(role.departments, ['מערכות מידע']);
 });
 
 test('helpdesk department helpers enforce view/manage role rules', () => {

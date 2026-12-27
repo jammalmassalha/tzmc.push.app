@@ -988,6 +988,20 @@ function mapTicketRow(row) {
     };
 }
 
+const IT_HELPDESK_DEPARTMENT = 'מערכות מידע';
+
+function normalizeItDepartmentText(value) {
+    return String(value || '')
+        .normalize('NFKC')
+        .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function fullNameHasItDepartment(fullName) {
+    return normalizeItDepartmentText(fullName).includes(IT_HELPDESK_DEPARTMENT);
+}
+
 async function getHelpdeskUserRole(pool, username) {
     if (!username) return null;
     try {
@@ -995,14 +1009,43 @@ async function getHelpdeskUserRole(pool, username) {
             'SELECT `id`, `username`, `role`, `department` FROM `helpdesk_users` WHERE `username` = ? LIMIT 1',
             [username]
         );
-        if (!rows.length) return null;
-        const row = rows[0];
-        // Load multi-department list; fall back to the legacy single-dept column.
-        let departments = await getUserDepartments(pool, row.id);
-        if (departments.length === 0 && row.department) {
-            departments = [row.department];
+        let row = rows.length ? rows[0] : null;
+        let departments = [];
+        if (row) {
+            // Load multi-department list; fall back to the legacy single-dept column.
+            departments = await getUserDepartments(pool, row.id);
+            if (departments.length === 0 && row.department) {
+                departments = [row.department];
+            }
         }
-        return { username: row.username, role: row.role, department: row.department, departments };
+
+        const [subscribeRows] = await pool.query(
+            'SELECT `FullName` FROM `Subscribe` WHERE `User` = ? LIMIT 1',
+            [username]
+        );
+        const fullName = subscribeRows.length ? subscribeRows[0].FullName : '';
+        if (fullNameHasItDepartment(fullName) && !departments.includes(IT_HELPDESK_DEPARTMENT)) {
+            departments = [...departments, IT_HELPDESK_DEPARTMENT];
+        }
+
+        if (!row) {
+            if (!fullNameHasItDepartment(fullName)) return null;
+            return {
+                username,
+                role: 'Editor',
+                department: IT_HELPDESK_DEPARTMENT,
+                departments,
+                fullName
+            };
+        }
+
+        return {
+            username: row.username,
+            role: row.role,
+            department: row.department,
+            departments,
+            fullName
+        };
     } catch (err) {
         // ER_NO_SUCH_TABLE (1146) — table doesn't exist yet, treat as no role.
         if (err && err.errno === 1146) return null;
@@ -2752,6 +2795,8 @@ module.exports = {
     registerHelpdeskController,
     __test__: {
         getHelpdeskRoleDepartments,
+        getHelpdeskUserRole,
+        fullNameHasItDepartment,
         canViewDepartmentTickets,
         canManageDepartmentTickets,
         normalizeHelpdeskUserStatus,
