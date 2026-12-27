@@ -5,6 +5,8 @@ const {
     sanitizeForLog
 } = require('../services/windows-sso');
 const { registerReadRoute, registerPostReadAlias } = require('../utils/read-route');
+const { rateLimit } = require('express-rate-limit');
+const { getRateLimitIpKey } = require('../utils/rate-limit-ip-key');
 
 function registerAuthController(app, deps = {}) {
     const {
@@ -192,12 +194,12 @@ function registerAuthController(app, deps = {}) {
     // gets a permissive per-IP cap that still stops a single host from
     // hammering the endpoint. The limit is high because large sites share one
     // NAT address; override it with AUTH_SESSION_STATUS_RATE_LIMIT_PER_IP.
-    const sessionStatusIpRateLimit = require('express-rate-limit')({
+    const sessionStatusIpRateLimit = rateLimit({
         windowMs: 60 * 1000,
         limit: Math.max(60, Number(process.env.AUTH_SESSION_STATUS_RATE_LIMIT_PER_IP) || 1200),
         standardHeaders: true,
         legacyHeaders: false,
-        keyGenerator: (req) => (typeof getClientIpAddress === 'function' ? getClientIpAddress(req) : (req.ip || '')),
+        keyGenerator: getRateLimitIpKey,
         handler: (_req, res) => res.status(429).json({ authenticated: false, user: null, error: 'Rate limited' })
     });
 
@@ -220,13 +222,12 @@ function registerAuthController(app, deps = {}) {
 
     // IP-level rate-limit middleware applied before the request-code handler so
     // that it runs unconditionally, ahead of any authorization checks.
-    const rateLimit = require('express-rate-limit');
     const requestCodeIpRateLimit = rateLimit({
         windowMs: AUTH_CODE_RATE_LIMIT_WINDOW_MS,
         limit: AUTH_CODE_REQUEST_RATE_LIMIT_MAX_PER_IP,
         standardHeaders: true,
         legacyHeaders: false,
-        keyGenerator: (req) => getClientIpAddress(req),
+        keyGenerator: getRateLimitIpKey,
         handler: (_req, res, _next, options) => {
             const retryAfterSeconds = Math.ceil(options.windowMs / 1000);
             res.setHeader('Retry-After', String(retryAfterSeconds));
@@ -325,7 +326,7 @@ function registerAuthController(app, deps = {}) {
         limit: AUTH_CODE_VERIFY_RATE_LIMIT_MAX_PER_IP,
         standardHeaders: true,
         legacyHeaders: false,
-        keyGenerator: (req) => getClientIpAddress(req),
+        keyGenerator: getRateLimitIpKey,
         handler: (_req, res, _next, options) => {
             const retryAfterSeconds = Math.ceil(options.windowMs / 1000);
             res.setHeader('Retry-After', String(retryAfterSeconds));
@@ -562,10 +563,9 @@ function registerAuthController(app, deps = {}) {
     const windowsLoginIpRateLimit = rateLimit({
         windowMs: 60 * 1000,
         limit: 120,
-		validate: { keyGeneratorIpFallback: false },
         standardHeaders: true,
         legacyHeaders: false,
-        keyGenerator: (req) => getClientIpAddress(req),
+        keyGenerator: getRateLimitIpKey,
         handler: (_req, res, _next, options) => {
             const retryAfterSeconds = Math.ceil(options.windowMs / 1000);
             res.setHeader('Retry-After', String(retryAfterSeconds));

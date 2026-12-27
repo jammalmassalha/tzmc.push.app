@@ -1393,16 +1393,22 @@ export class MysqlLogsService {
   private async ensureFlutterPushRegistrationDebugFullResponseColumn(): Promise<void> {
     if (this.flutterPushRegistrationDebugFullResponseColumnReady) return;
     try {
-      // Add FullResponse column to existing tables. IF NOT EXISTS is
-      // supported in MySQL 8.0+; on older versions the ALTER will throw
-      // "Duplicate column name" which we silently ignore below.
-      await this.pool.execute(
-        `ALTER TABLE \`FlutterPushRegistrationDebug\` ADD COLUMN IF NOT EXISTS \`FullResponse\` TEXT DEFAULT NULL`
+      const [columns] = await this.pool.query<RowDataPacket[]>(
+        'SHOW COLUMNS FROM `FlutterPushRegistrationDebug`'
       );
+      const hasFullResponse = columns.some(
+        (column) => String(column.Field || '').toLowerCase() === 'fullresponse'
+      );
+      if (!hasFullResponse) {
+        await this.pool.execute(
+          'ALTER TABLE `FlutterPushRegistrationDebug` ADD COLUMN `FullResponse` TEXT DEFAULT NULL'
+        );
+      }
     } catch (err: unknown) {
+      const code = (err as { code?: string }).code;
       const message = String((err as { message?: string }).message || '');
-      // Tolerate "Duplicate column name" on MySQL < 8.0 (column already exists).
-      if (!message.toLowerCase().includes('duplicate column')) {
+      // Another app instance may add the column after our SHOW COLUMNS query.
+      if (code !== 'ER_DUP_FIELDNAME' && !message.toLowerCase().includes('duplicate column')) {
         console.warn('[MYSQL] ensureFlutterPushRegistrationDebugFullResponseColumn warning:', message);
       }
     }
@@ -2056,24 +2062,29 @@ export class MysqlLogsService {
   private async ensureMessageActivitiesIdempotencyConstraints(): Promise<void> {
    if (this.messageActivitiesIdempotencyReady) return;
    try {
-     // Create UNIQUE INDEX on ClientMsgId (MySQL allows multiple NULLs, so this is safe)
-     const uniqueIndexStatements = [
-       'ALTER TABLE `MessageActivities` ADD UNIQUE INDEX `uk_client_msg_id_idempotency` (`ClientMsgId`)',
-     ];
-     for (const statement of uniqueIndexStatements) {
-       try {
-         await this.pool.execute(statement);
-       } catch (err: unknown) {
-         const code = (err as { code?: string }).code;
-         const message = String((err as { message?: string }).message || '');
-         // ER_DUP_KEYNAME = index already exists — expected on subsequent restarts.
-         if (code !== 'ER_DUP_KEYNAME' && !message.includes('Duplicate key name')) {
-           console.warn('[MYSQL] MessageActivities idempotency constraint warning:', message);
-         }
+     const [indexes] = await this.pool.query<RowDataPacket[]>(
+       'SHOW INDEX FROM `MessageActivities` WHERE `Key_name` = ?',
+       ['uk_client_msg_id_idempotency']
+     );
+     if (indexes.length === 0) {
+       const [duplicates] = await this.pool.query<RowDataPacket[]>(
+         `SELECT 1 FROM \`MessageActivities\`
+          WHERE \`ClientMsgId\` IS NOT NULL AND \`ClientMsgId\` != ''
+          GROUP BY \`ClientMsgId\` HAVING COUNT(*) > 1 LIMIT 1`
+       );
+       if (duplicates.length > 0) {
+         console.warn(
+           '[MYSQL] Skipping MessageActivities idempotency index: duplicate historical ClientMsgId values need review and cleanup.'
+         );
+         this.messageActivitiesIdempotencyReady = true;
+         return;
        }
+       await this.pool.execute(
+         'ALTER TABLE `MessageActivities` ADD UNIQUE INDEX `uk_client_msg_id_idempotency` (`ClientMsgId`)'
+       );
      }
      this.messageActivitiesIdempotencyReady = true;
-     console.log('[MYSQL] MessageActivities idempotency constraints ensured.');
+     console.log('[MYSQL] MessageActivities idempotency constraint ensured.');
    } catch (err: unknown) {
      const message = String((err as { message?: string }).message || '');
      console.warn('[MYSQL] ensureMessageActivitiesIdempotencyConstraints warning:', message);
@@ -2842,8 +2853,8 @@ export class MysqlLogsService {
         dt,
         toTrimmedString(r.user),
         toTrimmedString(r.pushType) || null,
-        toTrimmedString(r.authJson) || null,
-        toTrimmedString(r.authJsonPc) || null,
+        toTrimmedString(r.authJson),
+        toTrimmedString(r.authJsonPc),
         toTrimmedString(r.fullName) || null,
         toTrimmedString(r.staus) || null,
         toTrimmedString(r.exeptionStatus) || null,
