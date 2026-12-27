@@ -110,6 +110,8 @@ flutter build apk --release
 
 Build release iOS:
 ```bash
+flutter pub get
+bash ios/prepare_tesseract.sh
 flutter build ios --release
 ```
 

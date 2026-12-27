@@ -128,6 +128,9 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
+      - name: Prepare iOS OCR dependency
+        run: bash ios/prepare_tesseract.sh
+
       # ── 3. Install Apple distribution certificate ─────────────────────────
       - name: Import distribution certificate into a temporary Keychain
         env:

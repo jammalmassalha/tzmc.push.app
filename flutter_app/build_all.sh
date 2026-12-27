@@ -229,6 +229,7 @@ echo "=========================================="
 echo "Building for iOS..."
 echo "=========================================="
 if [[ "$OSTYPE" == "darwin"* ]]; then
+    bash ios/prepare_tesseract.sh
     flutter build ios --release --no-codesign
     if [ -d "build/ios/iphoneos/Runner.app" ]; then
         cd build/ios/iphoneos

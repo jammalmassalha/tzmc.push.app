@@ -40,6 +40,7 @@ migrate_working_dir/
 # iOS GoogleService-Info.plist is still provided at build time via the
 # CI secret — drop it in locally only.
 ios/Runner/GoogleService-Info.plist
+ios/.tesseract_ocr/
 .pub/
 /build/
 

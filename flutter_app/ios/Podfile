@@ -34,6 +34,8 @@ target 'Runner' do
   use_modular_headers!
 
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+  pod 'SwiftyTesseract401', :podspec => '.symlinks/plugins/tesseract_ocr/ios/SwiftyTesseract401.podspec'
+  pod 'libtesseract', :path => '.tesseract_ocr'
   target 'RunnerTests' do
     inherit! :search_paths
   end
