@@ -14,6 +14,13 @@ destination="$ios_dir/.tesseract_ocr"
 mkdir -p "$destination"
 cp "$plugin_dir/libtesseract.podspec" "$destination/libtesseract.podspec"
 
+# The published 0.6.0 podspec expects Sources inside ios, but pub.dev places
+# it at the plugin root. Keep the workaround in a local copy, not the pub cache.
+mkdir -p "$destination/plugin/ios/Sources"
+cp -R "$plugin_dir/." "$destination/plugin/ios/"
+cp -R "$plugin_dir/../Sources/tesseract_ocr" "$destination/plugin/ios/Sources/"
+cp "$plugin_dir/../LICENSE" "$destination/plugin/LICENSE"
+
 if [ -f "$destination/libtesseract.xcframework/Info.plist" ]; then
   echo "libtesseract XCFramework already prepared."
   exit 0

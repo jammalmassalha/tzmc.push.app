@@ -27,6 +27,20 @@ end
 
 require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
 
+alias flutter_get_plugins_list_original flutter_get_plugins_list
+def flutter_get_plugins_list(dependencies_hash, platform)
+  plugins = flutter_get_plugins_list_original(dependencies_hash, platform)
+  return plugins unless platform == 'ios'
+
+  local_plugin = File.expand_path('.tesseract_ocr/plugin', __dir__)
+  unless File.exist?(File.join(local_plugin, 'ios', 'Sources', 'tesseract_ocr', 'SwiftTesseractOcrPlugin.swift'))
+    raise 'Run bash ios/prepare_tesseract.sh from the Flutter app directory before installing pods'
+  end
+  plugins.map do |plugin|
+    plugin['name'] == 'tesseract_ocr' ? plugin.merge('path' => "#{local_plugin}/") : plugin
+  end
+end
+
 flutter_ios_podfile_setup
 
 target 'Runner' do
