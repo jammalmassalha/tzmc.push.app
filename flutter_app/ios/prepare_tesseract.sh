@@ -20,6 +20,7 @@ mkdir -p "$destination/plugin/ios/Sources"
 cp -R "$plugin_dir/." "$destination/plugin/ios/"
 cp -R "$plugin_dir/../Sources/tesseract_ocr" "$destination/plugin/ios/Sources/"
 cp "$plugin_dir/../LICENSE" "$destination/plugin/LICENSE"
+patch -d "$destination/plugin/ios" -p0 < "$ios_dir/tesseract_ocr.patch"
 
 if [ -f "$destination/libtesseract.xcframework/Info.plist" ]; then
   echo "libtesseract XCFramework already prepared."

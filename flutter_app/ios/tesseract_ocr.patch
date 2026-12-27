@@ -1,0 +1,19 @@
+--- Sources/tesseract_ocr/SwiftTesseractOcrPlugin.swift
++++ Sources/tesseract_ocr/SwiftTesseractOcrPlugin.swift
+@@ -407,7 +407,7 @@
+             // `UnsafePointer<UInt8>`, so bind the memory explicitly to UInt8.
+             // pixReadMem copies the bytes, so the buffer is only needed for the
+             // duration of this call.
+-            let pix = imageData.withUnsafeBytes { (rawBuffer: UnsafeRawBufferPointer) -> OpaquePointer? in
++            let pix = imageData.withUnsafeBytes { (rawBuffer: UnsafeRawBufferPointer) -> UnsafeMutablePointer<PIX>? in
+                 guard let base = rawBuffer.baseAddress?.assumingMemoryBound(to: UInt8.self) else {
+                     return nil
+                 }
+@@ -422,5 +422,6 @@
+                 return
+             }
+             defer {
+-                pixDestroy(pix)
++                var pixToDestroy: UnsafeMutablePointer<PIX>? = pix
++                pixDestroy(&pixToDestroy)
+             }
