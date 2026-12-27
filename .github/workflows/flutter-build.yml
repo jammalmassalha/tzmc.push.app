@@ -97,6 +97,9 @@ jobs:
       - name: Run code generation
         run: dart run build_runner build --delete-conflicting-outputs
 
+      - name: Use the runner's default Java trust store
+        run: sed -i '/^systemProp\.javax\.net\.ssl\.trustStore/d' android/gradle.properties
+
       - name: Build APK
         run: |
           flutter build apk --release --android-skip-build-dependency-validation
