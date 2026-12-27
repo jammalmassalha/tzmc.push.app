@@ -184,7 +184,7 @@ jobs:
 
   build-ios:
     name: Build iOS
-    runs-on: macos-latest
+    runs-on: xcode-27
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_ios }}
     defaults:
       run:
@@ -198,6 +198,21 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: 'stable'
           cache: true
+
+      - name: Verify Xcode and iOS SDK
+        run: |
+          XCODE_MAJOR=$(xcodebuild -version | head -1 | awk '{print $2}' | cut -d. -f1)
+          IOS_SDK_MAJOR=$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)
+          if [ "${XCODE_MAJOR:-0}" -lt 27 ]; then
+            echo "::error::Xcode 27 or later is required. Found $(xcodebuild -version | head -1)."
+            exit 1
+          fi
+          if [ "${IOS_SDK_MAJOR:-0}" -lt 27 ]; then
+            echo "::error::iOS SDK 27 or later is required."
+            exit 1
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
 
       - name: Deep clean build cache
         run: |

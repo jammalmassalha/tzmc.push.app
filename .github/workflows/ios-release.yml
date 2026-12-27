@@ -102,7 +102,7 @@ env:
 jobs:
   build-ios:
     name: Build & Sign iOS IPA
-    runs-on: macos-latest
+    runs-on: xcode-27
     defaults:
       run:
         working-directory: flutter_app
@@ -398,21 +398,26 @@ jobs:
       # ── 8. Select Xcode ──────────────────────────────────────────────────────
       - name: Select Xcode
         run: |
-          # Prefer Xcode 26 when available (iOS 26 SDK); otherwise use the
-          # latest installed Xcode (>= 15 required for Flutter + Firebase).
-          XCODE_26=$(find /Applications -maxdepth 1 -name "Xcode_26*.app" 2>/dev/null | sort -V | tail -1)
-          if [ -n "$XCODE_26" ]; then
-            sudo xcode-select -s "$XCODE_26/Contents/Developer"
-            echo "Switched to Xcode 26: $XCODE_26"
-          fi
-          XCODE_MAJOR=$(xcodebuild -version 2>/dev/null | head -1 | awk '{print $2}' | cut -d. -f1)
-          if [ "${XCODE_MAJOR:-0}" -lt 15 ] 2>/dev/null; then
-            echo "::error::Xcode 15 or later is required. Found Xcode ${XCODE_MAJOR:-unknown}."
+          XCODE_27=$(find /Applications -maxdepth 1 -name "Xcode_27*.app" 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE_27" ]; then
+            echo "::error::Xcode 27 is required to build with the iOS 27 SDK."
             exit 1
           fi
-          echo "Using Xcode ${XCODE_MAJOR}:"
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
+          sudo xcode-select -s "$XCODE_27/Contents/Developer"
+          XCODE_VERSION=$(xcodebuild -version | head -1)
+          IOS_SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
+          XCODE_MAJOR=$(printf '%s\n' "$XCODE_VERSION" | awk '{print $2}' | cut -d. -f1)
+          if [ "${XCODE_MAJOR:-0}" -lt 27 ]; then
+            echo "::error::Xcode 27 or later is required. Found ${XCODE_VERSION:-unknown}."
+            exit 1
+          fi
+          SDK_MAJOR=$(printf '%s\n' "$IOS_SDK_VERSION" | cut -d. -f1)
+          if [ "${SDK_MAJOR:-0}" -lt 27 ]; then
+            echo "::error::iOS SDK 27 or later is required. Found iOS SDK ${IOS_SDK_VERSION:-unknown}."
+            exit 1
+          fi
+          echo "Using ${XCODE_VERSION}"
+          echo "iOS SDK: ${IOS_SDK_VERSION}"
 
       # ── 9. Build signed IPA ───────────────────────────────────────────────
       - name: Build Flutter IPA
