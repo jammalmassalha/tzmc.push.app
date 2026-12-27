@@ -108,6 +108,29 @@ jobs:
           flutter build appbundle --release --android-skip-build-dependency-validation
           cp build/app/outputs/bundle/release/app-release.aab ../dist/android/tzmc-push-release.aab
 
+      - name: Verify release media permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          manifests = list(Path("build/app/intermediates/merged_manifests/release").rglob("AndroidManifest.xml"))
+          if not manifests:
+              raise SystemExit("Release merged manifest not found")
+          forbidden = {"android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO"}
+          for manifest in manifests:
+              root = ET.parse(manifest).getroot()
+              permissions = {
+                  element.get("{http://schemas.android.com/apk/res/android}name")
+                  for element in root
+                  if element.tag in {"uses-permission", "uses-permission-sdk-23"}
+              }
+              found = forbidden & permissions
+              if found:
+                  raise SystemExit(f"{manifest} contains prohibited permissions: {sorted(found)}")
+              print(f"Media permissions verified: {manifest}")
+          PY
+
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
         with:
