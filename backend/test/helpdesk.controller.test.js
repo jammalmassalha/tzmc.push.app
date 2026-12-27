@@ -27,7 +27,6 @@ test('helpdesk user status normalization handles database and legacy status valu
   assert.equal(normalizeHelpdeskUserStatus(null), 'Active');
 });
 
-<<<<<<< HEAD
 test('helpdesk status migration widens legacy columns so Active and Inactive fit', async () => {
   const statements = [];
   await ensureHelpdeskUsersStatusColumn({
