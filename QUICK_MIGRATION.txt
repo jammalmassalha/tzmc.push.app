@@ -4,6 +4,18 @@
 
 YOU NEED TO RUN THIS SQL ON YOUR DATABASE SERVER
 
+To run the Node migration instead, from the repository root:
+  read -s -p 'Database password: ' LOGS_DB_PASSWORD; echo
+  export LOGS_DB_PASSWORD
+  node run_migration.js
+  unset LOGS_DB_PASSWORD
+
+The Node migration uses verified TLS for remote hosts. To use TLS on a local
+MySQL connection, set LOGS_DB_SSL_ENABLED=true. If the certificate uses a private
+CA, set LOGS_DB_SSL_CA to the CA certificate file path (or PEM contents). Set
+LOGS_DB_HOST to the hostname on the server certificate. The server must support
+TLS; ask your database provider for the correct hostname and CA.
+
 Your Database Details:
   - Host: Usually "localhost" or your hosting domain
   - Database: jmassalh_subscribes

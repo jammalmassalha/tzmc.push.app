@@ -1,21 +1,27 @@
-const mysql = require('mysql2/promise');
 const fs = require('fs');
 const path = require('path');
+const { getMysqlTlsOptions } = require('./backend/utils/mysql-tls-options');
 
-const config = {
-    host: process.env.LOGS_DB_HOST || '127.0.0.1',
-    port: parseInt(process.env.LOGS_DB_PORT || '3306'),
-    user: process.env.LOGS_DB_USER || 'jmassalh_subscribes',
-    password: process.env.LOGS_DB_PASSWORD || '',
-    database: process.env.LOGS_DB_NAME || 'jmassalh_subscribes'
-};
+function getConfig(env = process.env) {
+    const host = env.LOGS_DB_HOST || '127.0.0.1';
+    return {
+        host,
+        port: parseInt(env.LOGS_DB_PORT || '3306', 10),
+        user: env.LOGS_DB_USER || 'jmassalh_subscribes',
+        password: env.LOGS_DB_PASSWORD || '',
+        database: env.LOGS_DB_NAME || 'jmassalh_subscribes',
+        ...getMysqlTlsOptions(env, host)
+    };
+}
 
 async function runMigration() {
-    if (!config.password) {
-        throw new Error('Set LOGS_DB_PASSWORD in the environment before running this migration');
-    }
     let connection;
     try {
+        const config = getConfig();
+        if (!config.password) {
+            throw new Error('Set LOGS_DB_PASSWORD in the environment before running this migration');
+        }
+        const mysql = require('mysql2/promise');
         console.log(`\n🔧 Connecting to database: ${config.database} @ ${config.host}:${config.port}`);
         
         connection = await mysql.createConnection(config);
@@ -62,4 +68,8 @@ async function runMigration() {
     }
 }
 
-runMigration();
+if (require.main === module) {
+    runMigration();
+}
+
+module.exports = { getConfig };
