@@ -21,6 +21,7 @@ const { rateLimit } = require('express-rate-limit');
 const { Server: SocketIOServer } = require('socket.io');
 const { Worker } = require('node:worker_threads');
 const { createAuthorizedUserMiddleware } = require('./backend/middleware/authorized-user.middleware');
+const { parseTrustedInternalIps, createTrustedOrAuthorizedMiddleware } = require('./backend/utils/trusted-internal-ip');
 const { resolveAuthorizedUser: resolveSessionAuthorizedUser } = require('./backend/utils/authorized-user-resolution');
 const { createPhoneAuditMiddleware, PhoneAccessAuditLogger, AUDIT_TABLE_MIGRATION } = require('./backend/dist/middleware/phone-audit.middleware');
 const { registerAuthController } = require('./backend/controllers/auth.controller');
@@ -1098,6 +1099,10 @@ const AUTH_REFRESH_SCHEDULER_DEVICE_TYPES = String(
 const AUTH_REFRESH_SCHEDULER_EXCLUDE_IOS_ENDPOINTS = String(
     process.env.AUTH_REFRESH_SCHEDULER_EXCLUDE_IOS_ENDPOINTS || 'true'
 ).trim().toLowerCase() !== 'false';
+// Comma-separated private IPs (e.g. "10.221.120.110,10.0.0.5") that may call
+// internal endpoints without a user session. Matched against the socket
+// address, never X-Forwarded-For.
+const TRUSTED_INTERNAL_IPS = parseTrustedInternalIps(process.env.TRUSTED_INTERNAL_IPS);
 const APP_SERVER_TOKEN = String(
     process.env.APP_SERVER_TOKEN ||
     process.env.GOOGLE_SHEET_APP_SERVER_TOKEN ||
@@ -8132,8 +8137,18 @@ registerHelpdeskController(app, {
     notifyRealtimeClients
 });
 
+const requireContactsAccess = createTrustedOrAuthorizedMiddleware(
+    requireAuthorizedUser,
+    TRUSTED_INTERNAL_IPS,
+    {
+        required: true,
+        candidateKeys: ['user'],
+        onError: (_req, res, resolution) => res.status(resolution.status).json({ users: [], error: resolution.error })
+    }
+);
 registerMessageController(app, {
     requireAuthorizedUser,
+    requireContactsAccess,
     normalizeUserKey,
     fetchWithRetry,
     buildGoogleSheetGetUrl,
@@ -8318,22 +8333,16 @@ const requireUploadSession = requireAuthorizedUser({
     onError: (_req, res, resolution) =>
         res.status(resolution.status || 401).json({ error: resolution.error })
 });
-app.post(['/upload', '/notify/upload'], requireUploadSession, uploadFieldsValidated, handleGenericUploadRequest);
-
-// Internal hosts that may upload the users file without a user session. The
-// socket address is used rather than X-Forwarded-For, which clients can spoof.
-const TRUSTED_INTERNAL_IPS = new Set(['10.221.120.110', '10.221.120.1','172.31.26.53' ]);
-
-function getSocketRemoteIp(req) {
-    return String((req && req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
-}
-
-const requireUploadSessionOrTrustedIp = (req, res, next) => {
-    if (TRUSTED_INTERNAL_IPS.has(getSocketRemoteIp(req))) {
-        return next();
+const requireUploadSessionOrTrustedIp = createTrustedOrAuthorizedMiddleware(
+    requireAuthorizedUser,
+    TRUSTED_INTERNAL_IPS,
+    {
+        required: true,
+        onError: (_req, res, resolution) =>
+            res.status(resolution.status || 401).json({ error: resolution.error })
     }
-    return requireUploadSession(req, res, next);
-};
+);
+app.post(['/upload', '/notify/upload'], requireUploadSession, uploadFieldsValidated, handleGenericUploadRequest);
 
 app.post(['/upload/users', '/notify/upload/users'], requireUploadSessionOrTrustedIp, usersUploadLimiter, uploadFieldsValidated, handleUsersUploadRequest);
 

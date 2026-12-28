@@ -3,6 +3,7 @@ const { registerReadRoute } = require('../utils/read-route');
 function registerMessageController(app, deps = {}) {
     const {
         requireAuthorizedUser,
+        requireContactsAccess,
         normalizeUserKey,
         fetchWithRetry,
         buildGoogleSheetGetUrl,
@@ -318,7 +319,7 @@ function registerMessageController(app, deps = {}) {
     registerReadRoute(
         app,
         ['/contacts', '/notify/contacts', '/contacts/:user', '/notify/contacts/:user'],
-        requireAuthorizedUser({
+        requireContactsAccess || requireAuthorizedUser({
             required: true,
             candidateKeys: ['user'],
             onError: (_req, res, resolution) => res.status(resolution.status).json({ users: [], error: resolution.error })
