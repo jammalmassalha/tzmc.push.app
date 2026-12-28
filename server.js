@@ -8322,7 +8322,7 @@ app.post(['/upload', '/notify/upload'], requireUploadSession, uploadFieldsValida
 
 // Internal hosts that may upload the users file without a user session. The
 // socket address is used rather than X-Forwarded-For, which clients can spoof.
-const TRUSTED_INTERNAL_IPS = new Set(['10.221.120.110']);
+const TRUSTED_INTERNAL_IPS = new Set(['10.221.120.110', '10.221.120.1','172.31.26.53' ]);
 
 function getSocketRemoteIp(req) {
     return String((req && req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
