@@ -6933,6 +6933,26 @@ registerReadRoute(app, ['/version', '/notify/version'], (req, res) => {
     res.json({ version: SERVER_VERSION, notes: SERVER_RELEASE_NOTES });
 });
 
+registerReadRoute(app, ['/app/update', '/notify/app/update'], (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const positiveBuild = (value, fallback) => {
+        const parsed = Number.parseInt(String(value || ''), 10);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+    };
+    res.json({
+        androidMinimumBuild: positiveBuild(process.env.MOBILE_ANDROID_MIN_BUILD, 7),
+        iosMinimumBuild: positiveBuild(process.env.MOBILE_IOS_MIN_BUILD, 7),
+        androidStoreUrl: String(
+            process.env.MOBILE_ANDROID_STORE_URL ||
+            'https://play.google.com/store/apps/details?id=co.il.tzmc.tzmc_push'
+        ).trim(),
+        iosStoreUrl: String(
+            process.env.MOBILE_IOS_STORE_URL ||
+            'https://apps.apple.com/app/id6846702416'
+        ).trim()
+    });
+});
+
 // --- BROADCAST VERSION UPDATE TO ALL USERS ---
 const versionUpdateBroadcastAllowedSet = new Set(
     VERSION_UPDATE_BROADCAST_ALLOWED_USERS.map(normalizeUserKey).filter(Boolean)

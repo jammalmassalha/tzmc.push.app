@@ -19,6 +19,7 @@ import 'core/api/http_client.dart';
 import 'core/config/environment.dart';
 import 'core/navigation/root_navigator.dart';
 import 'core/services/accessibility_service.dart';
+import 'core/services/app_update_gate.dart';
 import 'core/services/push_notification_service.dart';
 import 'firebase_options.dart';
 import 'shared/theme/app_theme.dart';
@@ -81,7 +82,7 @@ Future<void> _bootstrap() async {
       overrides: [
         httpClientProvider.overrideWithValue(httpClient),
       ],
-      child: const TzmcPushApp(),
+      child: const AppUpdateGate(child: TzmcPushApp()),
     ),
   );
 }
