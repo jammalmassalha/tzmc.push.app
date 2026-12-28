@@ -19,7 +19,6 @@ import 'core/api/http_client.dart';
 import 'core/config/environment.dart';
 import 'core/navigation/root_navigator.dart';
 import 'core/services/accessibility_service.dart';
-import 'core/services/app_update_gate.dart';
 import 'core/services/push_notification_service.dart';
 import 'firebase_options.dart';
 import 'shared/theme/app_theme.dart';
@@ -123,17 +122,15 @@ class TzmcPushApp extends ConsumerWidget {
       builder: (context, child) {
         final mediaQuery = MediaQuery.maybeOf(context);
         if (child == null || mediaQuery == null) {
-          return AppUpdateGate(child: child ?? const SizedBox.shrink());
+          return child ?? const SizedBox.shrink();
         }
-        return AppUpdateGate(
-          child: MediaQuery(
-            data: mediaQuery.copyWith(
-              textScaler: TextScaler.linear(
-                accessibility.effectiveTextScaleFactor,
-              ),
+        return MediaQuery(
+          data: mediaQuery.copyWith(
+            textScaler: TextScaler.linear(
+              accessibility.effectiveTextScaleFactor,
             ),
-            child: child,
           ),
+          child: child,
         );
       },
 

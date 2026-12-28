@@ -61,7 +61,6 @@ dependencies:
   equatable: ^2.0.5
   collection: ^1.18.0
   path_provider: ^2.1.2
-  package_info_plus: ^10.2.2
   logger: ^2.0.2+1
   # permission_handler 13.x requires Android compileSdk 37.
   permission_handler: 12.0.3
