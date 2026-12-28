@@ -8319,7 +8319,23 @@ const requireUploadSession = requireAuthorizedUser({
         res.status(resolution.status || 401).json({ error: resolution.error })
 });
 app.post(['/upload', '/notify/upload'], requireUploadSession, uploadFieldsValidated, handleGenericUploadRequest);
-app.post(['/upload/users', '/notify/upload/users'], requireUploadSession, usersUploadLimiter, uploadFieldsValidated, handleUsersUploadRequest);
+
+// Internal hosts that may upload the users file without a user session. The
+// socket address is used rather than X-Forwarded-For, which clients can spoof.
+const TRUSTED_INTERNAL_IPS = new Set(['10.221.120.110']);
+
+function getSocketRemoteIp(req) {
+    return String((req && req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
+}
+
+const requireUploadSessionOrTrustedIp = (req, res, next) => {
+    if (TRUSTED_INTERNAL_IPS.has(getSocketRemoteIp(req))) {
+        return next();
+    }
+    return requireUploadSession(req, res, next);
+};
+
+app.post(['/upload/users', '/notify/upload/users'], requireUploadSessionOrTrustedIp, usersUploadLimiter, uploadFieldsValidated, handleUsersUploadRequest);
 
 app.post(
     ['/reply', '/notify/reply'],
