@@ -82,7 +82,7 @@ Future<void> _bootstrap() async {
       overrides: [
         httpClientProvider.overrideWithValue(httpClient),
       ],
-      child: const AppUpdateGate(child: TzmcPushApp()),
+      child: const TzmcPushApp(),
     ),
   );
 }
@@ -123,15 +123,17 @@ class TzmcPushApp extends ConsumerWidget {
       builder: (context, child) {
         final mediaQuery = MediaQuery.maybeOf(context);
         if (child == null || mediaQuery == null) {
-          return child ?? const SizedBox.shrink();
+          return AppUpdateGate(child: child ?? const SizedBox.shrink());
         }
-        return MediaQuery(
-          data: mediaQuery.copyWith(
-            textScaler: TextScaler.linear(
-              accessibility.effectiveTextScaleFactor,
+        return AppUpdateGate(
+          child: MediaQuery(
+            data: mediaQuery.copyWith(
+              textScaler: TextScaler.linear(
+                accessibility.effectiveTextScaleFactor,
+              ),
             ),
+            child: child,
           ),
-          child: child,
         );
       },
 
