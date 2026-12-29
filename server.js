@@ -21,6 +21,7 @@ const { rateLimit } = require('express-rate-limit');
 const { Server: SocketIOServer } = require('socket.io');
 const { Worker } = require('node:worker_threads');
 const { createAuthorizedUserMiddleware } = require('./backend/middleware/authorized-user.middleware');
+const { parseTrustedInternalIps, createTrustedOrAuthorizedMiddleware, internalTokenAuthorized } = require('./backend/utils/trusted-internal-ip');
 const { resolveAuthorizedUser: resolveSessionAuthorizedUser } = require('./backend/utils/authorized-user-resolution');
 const { createPhoneAuditMiddleware, PhoneAccessAuditLogger, AUDIT_TABLE_MIGRATION } = require('./backend/dist/middleware/phone-audit.middleware');
 const { registerAuthController } = require('./backend/controllers/auth.controller');
@@ -36,7 +37,7 @@ const { initializeShuttleOrdersTable } = require('./backend/services/shuttle-ord
 const { initializeShuttleShiftOptionsTable } = require('./backend/services/shuttle-shift-options.service');
 const { registerHelpdeskController } = require('./backend/controllers/helpdesk.controller');
 const { createAccreditationAgentController } = require('./backend/controllers/accreditation-agent.controller');
-const { extractUsersUploadIdentityCandidatesFromFiles } = require('./backend/utils/users-upload-identity');
+const { extractUsersUploadIdentityCandidatesFromFiles, resolveUsersUploadIdentity } = require('./backend/utils/users-upload-identity');
 const {
     parseAllowedOrigins,
     isCorsOriginAllowed
@@ -1098,6 +1099,13 @@ const AUTH_REFRESH_SCHEDULER_DEVICE_TYPES = String(
 const AUTH_REFRESH_SCHEDULER_EXCLUDE_IOS_ENDPOINTS = String(
     process.env.AUTH_REFRESH_SCHEDULER_EXCLUDE_IOS_ENDPOINTS || 'true'
 ).trim().toLowerCase() !== 'false';
+// Comma-separated private IPs (e.g. "10.221.120.110,10.0.0.5") that may call
+// internal endpoints without a user session. Matched against the socket
+// address, never X-Forwarded-For.
+const TRUSTED_INTERNAL_IPS = parseTrustedInternalIps(process.env.TRUSTED_INTERNAL_IPS);
+// Shared secret sent by internal callers as the X-Internal-Token header. Works
+// regardless of how the request reaches this server.
+const INTERNAL_API_TOKEN = String(process.env.INTERNAL_API_TOKEN || '').trim();
 const APP_SERVER_TOKEN = String(
     process.env.APP_SERVER_TOKEN ||
     process.env.GOOGLE_SHEET_APP_SERVER_TOKEN ||
@@ -8132,8 +8140,19 @@ registerHelpdeskController(app, {
     notifyRealtimeClients
 });
 
+const requireContactsAccess = createTrustedOrAuthorizedMiddleware(
+    requireAuthorizedUser,
+    TRUSTED_INTERNAL_IPS,
+    {
+        internalToken: INTERNAL_API_TOKEN,
+        required: true,
+        candidateKeys: ['user'],
+        onError: (_req, res, resolution) => res.status(resolution.status).json({ users: [], error: resolution.error })
+    }
+);
 registerMessageController(app, {
     requireAuthorizedUser,
+    requireContactsAccess,
     normalizeUserKey,
     fetchWithRetry,
     buildGoogleSheetGetUrl,
@@ -8261,19 +8280,16 @@ async function handleUsersUploadRequest(req, res) {
         return rejectWithCleanup(400, 'File content validation failed');
     }
 
-    const resolution = req && typeof req.resolveAuthorizedUserFromRequest === 'function'
-        ? req.resolveAuthorizedUserFromRequest({
-            required: true,
-            candidateKeys: USERS_UPLOAD_USER_CANDIDATE_KEYS
-        })
-        : { user: '', error: 'Missing user', status: 400 };
+    const resolution = resolveUsersUploadIdentity(req, USERS_UPLOAD_USER_CANDIDATE_KEYS, normalizeUserCandidate);
     if (resolution && resolution.error) {
         return rejectWithCleanup(resolution.status || 400, resolution.error);
     }
     req.authorizedUserResolution = resolution;
     req.authorizedUser = normalizeUserCandidate(resolution && resolution.user);
     req.resolvedUser = req.authorizedUser;
-    const usersUploadIdentityCandidates = collectUsersUploadIdentityCandidates(req);
+    const usersUploadIdentityCandidates = req[internalTokenAuthorized]
+        ? [req.resolvedUser]
+        : collectUsersUploadIdentityCandidates(req);
     if (!usersUploadIdentityCandidates.length) {
         return rejectWithCleanup(400, 'Missing user');
     }
@@ -8318,12 +8334,24 @@ const requireUploadSession = requireAuthorizedUser({
     onError: (_req, res, resolution) =>
         res.status(resolution.status || 401).json({ error: resolution.error })
 });
-app.post(['/upload', '/notify/upload'], requireUploadSession, uploadFieldsValidated, handleGenericUploadRequest);
-app.post(['/upload/users', '/notify/upload/users'], requireUploadSession, usersUploadLimiter, uploadFieldsValidated, handleUsersUploadRequest);
+const requireUploadSessionOrTrustedIp = createTrustedOrAuthorizedMiddleware(
+    requireAuthorizedUser,
+    TRUSTED_INTERNAL_IPS,
+    {
+        internalToken: INTERNAL_API_TOKEN,
+        required: true,
+        onError: (_req, res, resolution) =>
+            res.status(resolution.status || 401).json({ error: resolution.error })
+    }
+);
+app.post(['/upload', '/notify/upload'], requireUploadSessionOrTrustedIp, uploadFieldsValidated, handleGenericUploadRequest);
+
+app.post(['/upload/users', '/notify/upload/users'], requireUploadSessionOrTrustedIp, usersUploadLimiter, uploadFieldsValidated, handleUsersUploadRequest);
 
 app.post(
     ['/reply', '/notify/reply'],
-    requireAuthorizedUser({
+    createTrustedOrAuthorizedMiddleware(requireAuthorizedUser, TRUSTED_INTERNAL_IPS, {
+        internalToken: INTERNAL_API_TOKEN,
         required: true,
         candidateKeys: ['user'],
         onError: (_req, res, resolution) => res.status(resolution.status).json({ error: resolution.error })

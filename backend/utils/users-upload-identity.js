@@ -1,4 +1,5 @@
 const path = require('path');
+const { internalTokenAuthorized } = require('./trusted-internal-ip');
 
 function normalizeCandidateName(rawValue) {
     const trimmed = String(rawValue || '')
@@ -35,6 +36,20 @@ function extractUsersUploadIdentityCandidatesFromFiles(files) {
     return Array.from(candidates);
 }
 
+function resolveUsersUploadIdentity(req, candidateKeys, normalizeUserCandidate) {
+    if (req[internalTokenAuthorized]) {
+        const rawUser = req.body && req.body.user;
+        const user = typeof rawUser === 'string' ? normalizeUserCandidate(rawUser) : '';
+        return user
+            ? { user }
+            : { user: '', error: 'Missing user', status: 400 };
+    }
+    return typeof req.resolveAuthorizedUserFromRequest === 'function'
+        ? req.resolveAuthorizedUserFromRequest({ required: true, candidateKeys })
+        : { user: '', error: 'Missing user', status: 400 };
+}
+
 module.exports = {
-    extractUsersUploadIdentityCandidatesFromFiles
+    extractUsersUploadIdentityCandidatesFromFiles,
+    resolveUsersUploadIdentity
 };
