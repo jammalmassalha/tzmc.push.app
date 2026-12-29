@@ -8,6 +8,14 @@ The password reset feature is a **TWO-STEP workflow**:
 2. **Step 2: Submit Password** → User enters new password → Status transitions to `COMPLETED`, password is encrypted and stored
 3. **Step 3: AD Server Processes** → AD server fetches request → Sets `windows_update_status = SUCCESS` after password is set in Active Directory
 
+The authenticated status endpoint reports a final message only when the Windows
+update succeeds or fails. A submitted password with `windows_update_status`
+`PENDING` or `IN_PROGRESS` is still being processed, even when the request's
+main status is `COMPLETED`. The latest unexpired submitted request is scoped to
+the authenticated user; an optional `requestId` selects that user's request.
+Failure details remain in the database for operators rather than being shown to
+the user.
+
 ## Common Issues and Solutions
 
 ### Issue: Password is `NULL` in database

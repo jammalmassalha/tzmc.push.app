@@ -25,6 +25,7 @@ const { parseTrustedInternalIps, createTrustedOrAuthorizedMiddleware, internalTo
 const { resolveAuthorizedUser: resolveSessionAuthorizedUser } = require('./backend/utils/authorized-user-resolution');
 const { createPhoneAuditMiddleware, PhoneAccessAuditLogger, AUDIT_TABLE_MIGRATION } = require('./backend/dist/middleware/phone-audit.middleware');
 const { registerAuthController } = require('./backend/controllers/auth.controller');
+const { createPasswordResetStatusHandler } = require('./backend/controllers/password-reset-status.controller');
 const fcmSender = require('./backend/services/fcm-sender');
 const { createFlutterPushService } = require('./backend/services/flutter-push-service');
 const { registerFlutterPushRoutes } = require('./backend/routes/flutter-push.routes');
@@ -9008,58 +9009,7 @@ registerReadRoute(
     app,
     ['/reset-password/status', '/notify/reset-password/status'],
     authorizePasswordResetRequest('status', 60, 30, 60 * 1000),
-    async (req, res) => {
-        try {
-            const user = req.resolvedUser;
-            const requestId = req.body && req.body.requestId;
-            
-            if (!user) {
-                return res.status(401).json({ error: 'Unauthorized' });
-            }
-
-            // Get the most recent request
-            let request = await passwordResetService.getActiveRequest(user);
-            if (requestId && !request) {
-                request = await passwordResetService.getRequest(requestId);
-            }
-
-            if (!request) {
-                return res.json({ response: null, message: 'No active password reset request' });
-            }
-
-            // Return database status and detailed response message
-            // If AD server reported an error, return the error message
-            // Otherwise, return the status value
-            let responseMessage = null;
-            if (request.windows_update_response) {
-                // AD server provided a detailed response (success or error message)
-                responseMessage = request.windows_update_response;
-            } else if (request.windows_update_status === 'SUCCESS' || request.status === 'COMPLETED') {
-                responseMessage = 'הסיסמה אופסה בהצלחה. ניתן להתחבר עם הסיסמה החדשה.';
-            } else if (request.windows_update_status === 'FAILED' || request.status === 'FAILED') {
-                responseMessage = 'אירעה שגיאה באיפוס הסיסמה. אנא פנה למחלקת מחשוב.';
-            } else if (request.windows_update_status === 'IN_PROGRESS') {
-                responseMessage = null; // Still processing
-            }
-
-            return res.json({ 
-                response: responseMessage,
-                requestId: request.id,
-                status: request.status,
-                windowsStatus: request.windows_update_status,
-                windowsUpdateResponse: request.windows_update_response,
-                databaseEntry: {
-                    id: request.id,
-                    status: request.status,
-                    createdAt: request.created_at,
-                    completedAt: request.password_set_at
-                }
-            });
-        } catch (e) {
-            console.error('[RESET-PASSWORD/STATUS]', e);
-            res.status(500).json({ error: e.message });
-        }
-    }
+    createPasswordResetStatusHandler(passwordResetService)
 );
 
 app.post(
