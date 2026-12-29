@@ -9,9 +9,11 @@ function parseTrustedInternalIps(value) {
     );
 }
 
-// Uses the socket address rather than X-Forwarded-For, which clients can spoof.
+// req.ip honours the app's trust-proxy setting, so behind a local reverse proxy
+// it is the real client address. A direct connection falls back to the socket.
 function getSocketRemoteIp(req) {
-    return String((req && req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
+    const address = (req && req.ip) || (req && req.socket && req.socket.remoteAddress) || '';
+    return String(address).replace(/^::ffff:/, '');
 }
 
 function createTrustedOrAuthorizedMiddleware(requireAuthorizedUser, trustedIps, options = {}) {
