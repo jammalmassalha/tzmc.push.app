@@ -17,13 +17,17 @@ function getSocketRemoteIp(req) {
 }
 
 function createTrustedOrAuthorizedMiddleware(requireAuthorizedUser, trustedIps, options = {}) {
-    const candidateKeys = Array.isArray(options.candidateKeys) && options.candidateKeys.length
-        ? options.candidateKeys
+    const { internalToken = '', ...authOptions } = options;
+    const candidateKeys = Array.isArray(authOptions.candidateKeys) && authOptions.candidateKeys.length
+        ? authOptions.candidateKeys
         : ['user'];
-    const authorize = requireAuthorizedUser(options);
+    const authorize = requireAuthorizedUser(authOptions);
+    const expectedToken = String(internalToken || '').trim();
 
     return (req, res, next) => {
-        if (!trustedIps.has(getSocketRemoteIp(req))) {
+        const presentedToken = String((req.headers && req.headers['x-internal-token']) || '').trim();
+        const hasValidToken = Boolean(expectedToken) && presentedToken === expectedToken;
+        if (!hasValidToken && !trustedIps.has(getSocketRemoteIp(req))) {
             console.warn(`[TRUSTED-IP] untrusted caller ${getSocketRemoteIp(req)} ${req.method} ${req.originalUrl}`);
             return authorize(req, res, next);
         }

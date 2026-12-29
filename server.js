@@ -1103,6 +1103,9 @@ const AUTH_REFRESH_SCHEDULER_EXCLUDE_IOS_ENDPOINTS = String(
 // internal endpoints without a user session. Matched against the socket
 // address, never X-Forwarded-For.
 const TRUSTED_INTERNAL_IPS = parseTrustedInternalIps(process.env.TRUSTED_INTERNAL_IPS);
+// Shared secret sent by internal callers as the X-Internal-Token header. Works
+// regardless of how the request reaches this server.
+const INTERNAL_API_TOKEN = String(process.env.INTERNAL_API_TOKEN || '').trim();
 const APP_SERVER_TOKEN = String(
     process.env.APP_SERVER_TOKEN ||
     process.env.GOOGLE_SHEET_APP_SERVER_TOKEN ||
@@ -8141,6 +8144,7 @@ const requireContactsAccess = createTrustedOrAuthorizedMiddleware(
     requireAuthorizedUser,
     TRUSTED_INTERNAL_IPS,
     {
+        internalToken: INTERNAL_API_TOKEN,
         required: true,
         candidateKeys: ['user'],
         onError: (_req, res, resolution) => res.status(resolution.status).json({ users: [], error: resolution.error })
@@ -8337,6 +8341,7 @@ const requireUploadSessionOrTrustedIp = createTrustedOrAuthorizedMiddleware(
     requireAuthorizedUser,
     TRUSTED_INTERNAL_IPS,
     {
+        internalToken: INTERNAL_API_TOKEN,
         required: true,
         onError: (_req, res, resolution) =>
             res.status(resolution.status || 401).json({ error: resolution.error })
@@ -8349,6 +8354,7 @@ app.post(['/upload/users', '/notify/upload/users'], requireUploadSessionOrTruste
 app.post(
     ['/reply', '/notify/reply'],
     createTrustedOrAuthorizedMiddleware(requireAuthorizedUser, TRUSTED_INTERNAL_IPS, {
+        internalToken: INTERNAL_API_TOKEN,
         required: true,
         candidateKeys: ['user'],
         onError: (_req, res, resolution) => res.status(resolution.status).json({ error: resolution.error })
