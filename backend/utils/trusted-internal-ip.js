@@ -22,6 +22,7 @@ function createTrustedOrAuthorizedMiddleware(requireAuthorizedUser, trustedIps, 
 
     return (req, res, next) => {
         if (!trustedIps.has(getSocketRemoteIp(req))) {
+            console.warn(`[TRUSTED-IP] untrusted caller ${getSocketRemoteIp(req)} ${req.method} ${req.originalUrl}`);
             return authorize(req, res, next);
         }
         const sources = [req.query, req.params, req.body];
