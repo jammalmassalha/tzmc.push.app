@@ -21,7 +21,7 @@ const { rateLimit } = require('express-rate-limit');
 const { Server: SocketIOServer } = require('socket.io');
 const { Worker } = require('node:worker_threads');
 const { createAuthorizedUserMiddleware } = require('./backend/middleware/authorized-user.middleware');
-const { parseTrustedInternalIps, createTrustedOrAuthorizedMiddleware } = require('./backend/utils/trusted-internal-ip');
+const { parseTrustedInternalIps, createTrustedOrAuthorizedMiddleware, internalTokenAuthorized } = require('./backend/utils/trusted-internal-ip');
 const { resolveAuthorizedUser: resolveSessionAuthorizedUser } = require('./backend/utils/authorized-user-resolution');
 const { createPhoneAuditMiddleware, PhoneAccessAuditLogger, AUDIT_TABLE_MIGRATION } = require('./backend/dist/middleware/phone-audit.middleware');
 const { registerAuthController } = require('./backend/controllers/auth.controller');
@@ -37,7 +37,7 @@ const { initializeShuttleOrdersTable } = require('./backend/services/shuttle-ord
 const { initializeShuttleShiftOptionsTable } = require('./backend/services/shuttle-shift-options.service');
 const { registerHelpdeskController } = require('./backend/controllers/helpdesk.controller');
 const { createAccreditationAgentController } = require('./backend/controllers/accreditation-agent.controller');
-const { extractUsersUploadIdentityCandidatesFromFiles } = require('./backend/utils/users-upload-identity');
+const { extractUsersUploadIdentityCandidatesFromFiles, resolveUsersUploadIdentity } = require('./backend/utils/users-upload-identity');
 const {
     parseAllowedOrigins,
     isCorsOriginAllowed
@@ -8280,19 +8280,16 @@ async function handleUsersUploadRequest(req, res) {
         return rejectWithCleanup(400, 'File content validation failed');
     }
 
-    const resolution = req && typeof req.resolveAuthorizedUserFromRequest === 'function'
-        ? req.resolveAuthorizedUserFromRequest({
-            required: true,
-            candidateKeys: USERS_UPLOAD_USER_CANDIDATE_KEYS
-        })
-        : { user: '', error: 'Missing user', status: 400 };
+    const resolution = resolveUsersUploadIdentity(req, USERS_UPLOAD_USER_CANDIDATE_KEYS, normalizeUserCandidate);
     if (resolution && resolution.error) {
         return rejectWithCleanup(resolution.status || 400, resolution.error);
     }
     req.authorizedUserResolution = resolution;
     req.authorizedUser = normalizeUserCandidate(resolution && resolution.user);
     req.resolvedUser = req.authorizedUser;
-    const usersUploadIdentityCandidates = collectUsersUploadIdentityCandidates(req);
+    const usersUploadIdentityCandidates = req[internalTokenAuthorized]
+        ? [req.resolvedUser]
+        : collectUsersUploadIdentityCandidates(req);
     if (!usersUploadIdentityCandidates.length) {
         return rejectWithCleanup(400, 'Missing user');
     }

@@ -1,5 +1,7 @@
 'use strict';
 
+const internalTokenAuthorized = Symbol('internalTokenAuthorized');
+
 function parseTrustedInternalIps(value) {
     return new Set(
         String(value || '')
@@ -27,6 +29,9 @@ function createTrustedOrAuthorizedMiddleware(requireAuthorizedUser, trustedIps, 
     return (req, res, next) => {
         const presentedToken = String((req.headers && req.headers['x-internal-token']) || '').trim();
         const hasValidToken = Boolean(expectedToken) && presentedToken === expectedToken;
+        if (hasValidToken) {
+            req[internalTokenAuthorized] = true;
+        }
         if (!hasValidToken && !trustedIps.has(getSocketRemoteIp(req))) {
             console.warn(`[TRUSTED-IP] untrusted caller ${getSocketRemoteIp(req)} ${req.method} ${req.originalUrl}`);
             return authorize(req, res, next);
@@ -50,4 +55,5 @@ module.exports = {
     parseTrustedInternalIps,
     getSocketRemoteIp,
     createTrustedOrAuthorizedMiddleware,
+    internalTokenAuthorized,
 };
