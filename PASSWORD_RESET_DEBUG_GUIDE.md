@@ -16,6 +16,10 @@ the authenticated user; an optional `requestId` selects that user's request.
 Failure details remain in the database for operators rather than being shown to
 the user.
 
+Reset by username is temporarily disabled at the application server for all
+username-reset endpoints. Existing requests are not removed from Google Sheets.
+The separate self-service reset remains available.
+
 ## Common Issues and Solutions
 
 ### Issue: Password is `NULL` in database

@@ -21,6 +21,7 @@ const { rateLimit } = require('express-rate-limit');
 const { Server: SocketIOServer } = require('socket.io');
 const { Worker } = require('node:worker_threads');
 const { createAuthorizedUserMiddleware } = require('./backend/middleware/authorized-user.middleware');
+const { disableUsernameReset } = require('./backend/middleware/disabled-username-reset');
 const { parseTrustedInternalIps, createTrustedOrAuthorizedMiddleware, internalTokenAuthorized } = require('./backend/utils/trusted-internal-ip');
 const { resolveAuthorizedUser: resolveSessionAuthorizedUser } = require('./backend/utils/authorized-user-resolution');
 const { createPhoneAuditMiddleware, PhoneAccessAuditLogger, AUDIT_TABLE_MIGRATION } = require('./backend/dist/middleware/phone-audit.middleware');
@@ -9011,6 +9012,8 @@ registerReadRoute(
     authorizePasswordResetRequest('status', 60, 30, 60 * 1000),
     createPasswordResetStatusHandler(passwordResetService)
 );
+
+app.use(['/reset-password/by-username', '/notify/reset-password/by-username'], disableUsernameReset);
 
 app.post(
     ['/reset-password/by-username/start', '/notify/reset-password/by-username/start'],
