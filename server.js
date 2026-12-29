@@ -8342,13 +8342,13 @@ const requireUploadSessionOrTrustedIp = createTrustedOrAuthorizedMiddleware(
             res.status(resolution.status || 401).json({ error: resolution.error })
     }
 );
-app.post(['/upload', '/notify/upload'], requireUploadSession, uploadFieldsValidated, handleGenericUploadRequest);
+app.post(['/upload', '/notify/upload'], requireUploadSessionOrTrustedIp, uploadFieldsValidated, handleGenericUploadRequest);
 
 app.post(['/upload/users', '/notify/upload/users'], requireUploadSessionOrTrustedIp, usersUploadLimiter, uploadFieldsValidated, handleUsersUploadRequest);
 
 app.post(
     ['/reply', '/notify/reply'],
-    requireAuthorizedUser({
+    createTrustedOrAuthorizedMiddleware(requireAuthorizedUser, TRUSTED_INTERNAL_IPS, {
         required: true,
         candidateKeys: ['user'],
         onError: (_req, res, resolution) => res.status(resolution.status).json({ error: resolution.error })
