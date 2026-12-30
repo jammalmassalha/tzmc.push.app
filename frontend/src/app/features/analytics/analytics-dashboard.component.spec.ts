@@ -91,6 +91,17 @@ describe('analytics access', () => {
     expect(fixture.nativeElement.textContent).toContain('-2 לעומת התקופה הקודמת');
     expect(fixture.nativeElement.textContent).toContain('נרשמו היום (UTC)');
     expect(fixture.nativeElement.textContent).toContain('רשומות זרם שטרם נמסרו');
+    fixture.componentInstance.setPlatform('ios');
+    fixture.componentInstance.departmentDraft.set('IT');
+    fixture.componentInstance.applyDepartment();
+    await fixture.whenStable();
+    const breakdown = fetchSpy.mock.calls.map((call) => String(call[0])).filter((url) => url.includes('/breakdowns')).at(-1);
+    expect(breakdown).toContain('platform=ios');
+    expect(breakdown).toContain('department=IT');
+    const summary = fetchSpy.mock.calls.map((call) => String(call[0])).filter((url) => url.includes('/summary')).at(-1);
+    expect(summary).not.toContain('platform=');
+    expect(summary).not.toContain('department=');
+    expect(fixture.componentInstance.data()?.filters['department']).toBe('IT');
     fixture.componentInstance.detailKind.set('failed-resets');
     await fixture.componentInstance.loadDetail();
     fixture.detectChanges();

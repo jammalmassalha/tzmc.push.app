@@ -203,6 +203,35 @@ test('configured helpdesk SLA uses explicit policy and selected cohort', async (
         [420, 480, 480, '2026-12-30 00:00:00', '2026-12-31 00:00:00']);
 });
 
+test('platform and helpdesk department filters affect only attributable metrics and are audited', async (t) => {
+    const { request, calls } = await setup(t, {
+        helpdeskSlaPolicy: { targetMinutes: 480, riskMinutes: 60 }
+    });
+    const department = "IT' OR 1=1 --";
+    const response = await request(`/breakdowns?range=7d&platform=ios&department=${encodeURIComponent(department)}`, '0546799693');
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.filters.platform, 'ios');
+    assert.equal(body.filters.department, department);
+    assert.equal(JSON.parse(calls[0].params[3]).department, department);
+    const clients = calls.filter((call) => call.sql.includes('FROM `AnalyticsClientActivity`'));
+    assert.equal(clients.length, 2);
+    for (const call of clients) {
+        assert.match(call.sql, /`Platform` = \?/);
+        assert.equal(call.params.at(-1), 'ios');
+    }
+    const helpdesk = calls.filter((call) => call.sql.includes('t.`department` = ?'));
+    assert.equal(helpdesk.length, 4);
+    for (const call of helpdesk) {
+        assert.equal(call.params.at(-1), department);
+        assert.equal(call.sql.includes(department), false);
+    }
+    const messages = calls.find((call) => call.sql.includes('FROM `MessageActivities`'));
+    assert.equal(messages.params.length, 2);
+    assert.equal((await request('/breakdowns?platform=unknown', '0546799693')).status, 400);
+    assert.equal((await request('/breakdowns?department=%0A', '0546799693')).status, 400);
+});
+
 test('HTTP error feed enforces authorization, filters and auditing', async (t) => {
     const { request, calls } = await setup(t);
     assert.equal((await request('/http-errors?range=today', '0500000000')).status, 403);

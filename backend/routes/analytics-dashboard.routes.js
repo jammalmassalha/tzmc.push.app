@@ -61,7 +61,9 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                 [(actor || '(unauthenticated)').slice(0, 100), String(req.ip || '').slice(0, 64), req.path.slice(0, 100),
                     JSON.stringify({
                         range: filterValue(req.query.range), start: filterValue(req.query.start),
-                        end: filterValue(req.query.end), userId: filterValue(req.query.userId)
+                        end: filterValue(req.query.end), userId: filterValue(req.query.userId),
+                        platform: filterValue(req.query.platform),
+                        department: typeof req.query.department === 'string' ? req.query.department.slice(0, 64) : undefined
                     }), allowed]
             );
         } catch (error) {
@@ -183,13 +185,27 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
 
     router.get('/breakdowns', async (req, res) => {
         let filters;
+        const { platform, department, ...rangeQuery } = req.query;
         try {
-            filters = parseRange(req.query, now());
+            filters = parseRange(rangeQuery, now());
+            if (platform !== undefined && (typeof platform !== 'string' ||
+                !['android', 'ios', 'web', 'windows', 'macos', 'linux', 'fuchsia'].includes(platform))) {
+                throw new Error('Invalid platform');
+            }
+            if (department !== undefined && (typeof department !== 'string' ||
+                !department.trim() || department.length > 64 || /[\x00-\x1f\x7f]/.test(department))) {
+                throw new Error('Invalid department');
+            }
         } catch (error) {
             return res.status(400).json({ error: error.message });
         }
+        const departmentFilter = department?.trim();
+        filters = { ...filters, ...(platform ? { platform } : {}), ...(departmentFilter ? { department: departmentFilter } : {}) };
         const start = filters.start.slice(0, 19).replace('T', ' ');
         const end = filters.endExclusive.slice(0, 19).replace('T', ' ');
+        const platformSql = platform ? ' AND `Platform` = ?' : '';
+        const departmentSql = departmentFilter ? ' AND t.`department` = ?' : '';
+        const departmentParams = departmentFilter ? [departmentFilter] : [];
         const queries = {
             activity: {
                 sql: `SELECT COUNT(DISTINCT CASE WHEN \`ActivityDate\` = UTC_DATE() THEN \`UserId\` END) AS dau,
@@ -215,15 +231,15 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                         COUNT(DISTINCT CASE WHEN \`Platform\` = 'linux' THEN \`UserId\` END) AS linux,
                         COUNT(DISTINCT CASE WHEN \`Platform\` = 'fuchsia' THEN \`UserId\` END) AS fuchsia
                       FROM \`AnalyticsClientActivity\`
-                      WHERE \`ActivityDate\` >= ? AND \`ActivityDate\` < ?`,
-                params: [start.slice(0, 10), end.slice(0, 10)]
+                      WHERE \`ActivityDate\` >= ? AND \`ActivityDate\` < ?${platformSql}`,
+                params: [start.slice(0, 10), end.slice(0, 10), ...(platform ? [platform] : [])]
             },
             versions: {
                 sql: `SELECT \`AppVersion\` AS groupKey, COUNT(DISTINCT \`UserId\`) AS groupCount
                       FROM \`AnalyticsClientActivity\`
-                      WHERE \`ActivityDate\` >= ? AND \`ActivityDate\` < ? AND \`AppVersion\` <> ''
+                      WHERE \`ActivityDate\` >= ? AND \`ActivityDate\` < ? AND \`AppVersion\` <> ''${platformSql}
                       GROUP BY \`AppVersion\` ORDER BY groupCount DESC, groupKey LIMIT 100`,
-                params: [start.slice(0, 10), end.slice(0, 10)],
+                params: [start.slice(0, 10), end.slice(0, 10), ...(platform ? [platform] : [])],
                 grouped: true
             },
             scanner: {
@@ -315,8 +331,8 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                       FROM \`helpdesk_tickets\` t
                       LEFT JOIN \`helpdesk_departments\` d ON d.\`name\` = t.\`department\`
                       LEFT JOIN \`helpdesk_tickets_statuses\` s ON s.\`department_id\` = d.\`id\` AND s.\`status_key\` = t.\`status\`
-                      WHERE t.\`created_at\` >= ? AND t.\`created_at\` < ?`,
-                params: [start, end]
+                      WHERE t.\`created_at\` >= ? AND t.\`created_at\` < ?${departmentSql}`,
+                params: [start, end, ...departmentParams]
             },
             helpdeskDepartments: {
                 sql: `SELECT COALESCE(NULLIF(TRIM(\`department\`), ''), '(unspecified)') AS groupKey,
@@ -335,9 +351,9 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                       LEFT JOIN \`helpdesk_departments\` d ON d.\`name\` = t.\`department\`
                       LEFT JOIN \`helpdesk_tickets_statuses\` s ON s.\`department_id\` = d.\`id\` AND s.\`status_key\` = t.\`status\`
                       WHERE t.\`created_at\` >= ? AND t.\`created_at\` < ?
-                        AND COALESCE(s.\`is_terminal\`, 0) <> 1 AND LOWER(t.\`status\`) NOT IN ('resolved', 'closed')`,
+                        AND COALESCE(s.\`is_terminal\`, 0) <> 1 AND LOWER(t.\`status\`) NOT IN ('resolved', 'closed')${departmentSql}`,
                 params: [helpdeskSlaPolicy.targetMinutes - helpdeskSlaPolicy.riskMinutes,
-                    helpdeskSlaPolicy.targetMinutes, helpdeskSlaPolicy.targetMinutes, start, end],
+                    helpdeskSlaPolicy.targetMinutes, helpdeskSlaPolicy.targetMinutes, start, end, ...departmentParams],
                 mapRows: (rows) => ({
                     ...Object.fromEntries(Object.entries(rows[0]).map(([key, value]) => [key, Number(value)])),
                     slaTargetMinutes: helpdeskSlaPolicy.targetMinutes,
@@ -357,11 +373,11 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                           JOIN \`helpdesk_notes\` n ON n.\`ticket_id\` = t.\`id\`
                             AND n.\`author_username\` <> t.\`creator_username\`
                             AND n.\`created_at\` >= t.\`created_at\`
-                          WHERE t.\`created_at\` >= ? AND t.\`created_at\` < ?
+                          WHERE t.\`created_at\` >= ? AND t.\`created_at\` < ?${departmentSql}
                           GROUP BY t.\`id\`, t.\`created_at\`
                         ) AS samples
                       ) AS ranked`,
-                params: [start, end]
+                params: [start, end, ...departmentParams]
             },
             helpdeskResolution: {
                 sql: `SELECT COALESCE(MAX(sampleCount), 0) AS resolutionSamples,
@@ -379,13 +395,13 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                             ON currentStatus.\`department_id\` = d.\`id\` AND currentStatus.\`status_key\` = t.\`status\`
                           LEFT JOIN \`helpdesk_tickets_statuses\` historyStatus
                             ON historyStatus.\`department_id\` = d.\`id\` AND historyStatus.\`status_key\` = h.\`new_status\`
-                          WHERE t.\`created_at\` >= ? AND t.\`created_at\` < ?
+                          WHERE t.\`created_at\` >= ? AND t.\`created_at\` < ?${departmentSql}
                             AND (COALESCE(currentStatus.\`is_terminal\`, 0) = 1 OR LOWER(t.\`status\`) IN ('resolved', 'closed'))
                             AND (COALESCE(historyStatus.\`is_terminal\`, 0) = 1 OR LOWER(h.\`new_status\`) IN ('resolved', 'closed'))
                           GROUP BY t.\`id\`, t.\`created_at\`
                         ) AS samples
                       ) AS ranked`,
-                params: [start, end]
+                params: [start, end, ...departmentParams]
             },
             passwordReset: {
                 sql: `SELECT COUNT(*) AS requested,

@@ -9,7 +9,13 @@ final analyticsAccessProvider = Provider<bool>((ref) {
   return !restricted && user != null && ref.watch(analyticsPermissionProvider);
 });
 
-typedef DashboardFilter = ({String range, String? start, String? end});
+typedef DashboardFilter = ({
+  String range,
+  String? start,
+  String? end,
+  String? platform,
+  String? department,
+});
 
 class RegistrationPoint {
   final String day;
@@ -108,7 +114,11 @@ final dashboardDataProvider = FutureProvider.autoDispose
         ),
         client.get<Map<String, dynamic>>(
           '/api/admin/dashboard/breakdowns',
-          queryParameters: query,
+          queryParameters: {
+            ...query,
+            if (filter.platform != null) 'platform': filter.platform,
+            if (filter.department != null) 'department': filter.department,
+          },
         ),
       ]);
       if (responses.any((response) => !response.isSuccessful)) {

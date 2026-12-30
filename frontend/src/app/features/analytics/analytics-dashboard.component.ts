@@ -23,6 +23,7 @@ interface Dashboard {
   registration: Point[];
   sections: Record<string, Section>;
   heatmap: HeatmapCell[] | null;
+  filters: Record<string, string>;
 }
 
 @Component({
@@ -52,9 +53,23 @@ interface Dashboard {
             <label>עד תאריך <input type="date" [value]="endDate()" (change)="endDate.set($any($event.target).value); clearDetail()"></label>
             <button mat-button (click)="refresh()">החל</button>
           }
+          <label>פלטפורמת לקוח
+            <select [value]="platform()" (change)="setPlatform($any($event.target).value)">
+              <option value="">כל הפלטפורמות</option>
+              @for (item of platforms; track item) { <option [value]="item">{{ item }}</option> }
+            </select>
+          </label>
+          <label>מחלקת מוקד
+            <input maxlength="64" [value]="departmentDraft()" (input)="departmentDraft.set($any($event.target).value)"
+              (keydown.enter)="applyDepartment()">
+          </label>
+          <button mat-button (click)="applyDepartment()">החל מחלקה</button>
           <button mat-button (click)="live.set(!live())">{{ live() ? 'עדכון חי' : 'מושהה' }}</button>
           <button mat-button (click)="refresh()"><mat-icon>refresh</mat-icon>רענון</button>
         </nav>
+        <p>הפלטפורמה מסננת ספירות פלטפורמות וגרסאות; המחלקה מסננת מדדי מוקד בלבד.</p>
+        @if (department()) { <p>מחלקה פעילה: {{ department() }}</p> }
+        @if (filterError()) { <p role="alert">{{ filterError() }}</p> }
         @if (error()) { <p role="alert">לא ניתן לטעון נתונים. נסו שוב.</p> }
         @if (loading() && !data()) {
           <div class="skeleton-grid" role="status" aria-label="טוען נתונים">
@@ -251,6 +266,11 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
   private readonly api = inject(ChatApiService);
   private readonly realtime = inject(RealtimeTransportService);
   readonly range = signal('7d');
+  readonly platform = signal('');
+  readonly department = signal('');
+  readonly departmentDraft = signal('');
+  readonly filterError = signal('');
+  readonly platforms = ['android', 'ios', 'web', 'windows', 'macos', 'linux', 'fuchsia'];
   readonly startDate = signal(new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10));
   readonly endDate = signal(new Date().toISOString().slice(0, 10));
   readonly live = signal(true);
@@ -286,7 +306,7 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
     { key: 'helpdeskSla', label: 'SLA מוקד (מדיניות מוגדרת)' },
     { key: 'helpdeskFirstNote', label: 'זמן עד להערה ראשונה מגורם אחר' },
     { key: 'helpdeskResolution', label: 'זמן עד לסטטוס סופי אחרון' },
-    { key: 'helpdeskDepartments', label: 'קריאות לפי מחלקה (100 מובילות)' },
+    { key: 'helpdeskDepartments', label: 'כל הקריאות לפי מחלקה (100 מובילות)' },
     { key: 'passwordReset', label: 'איפוסי סיסמה' },
     { key: 'resetErrors', label: 'כשלי AD לפי קוד שגיאה (100 מובילים)' },
     { key: 'shuttle', label: 'הסעות' },
@@ -330,6 +350,25 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
   setRange(range: string): void {
     this.clearDetail();
     this.range.set(range);
+    void this.refresh();
+  }
+
+  setPlatform(value: string): void {
+    if (value && !this.platforms.includes(value)) return;
+    if (value !== this.platform()) this.data.set(null);
+    this.platform.set(value);
+    void this.refresh();
+  }
+
+  applyDepartment(): void {
+    const value = this.departmentDraft().trim();
+    if (value.length > 64 || /[\x00-\x1f\x7f]/.test(value)) {
+      this.filterError.set('מחלקה לא תקינה');
+      return;
+    }
+    this.filterError.set('');
+    if (value !== this.department()) this.data.set(null);
+    this.department.set(value);
     void this.refresh();
   }
 
@@ -447,12 +486,15 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
       params.set('end', this.endDate());
     }
     const query = `?${params}`;
+    const breakdownParams = new URLSearchParams(params);
+    if (this.platform()) breakdownParams.set('platform', this.platform());
+    if (this.department()) breakdownParams.set('department', this.department());
     try {
       const heatmapRequest = fetch(`${base}/message-heatmap${query}`, {
         credentials: 'include', signal: controller.signal
       }).catch(() => null);
       const responses = await Promise.all(['summary', 'timeseries', 'breakdowns'].map((endpoint) =>
-        fetch(`${base}/${endpoint}${query}`, { credentials: 'include', signal: controller.signal })
+        fetch(`${base}/${endpoint}${endpoint === 'breakdowns' ? `?${breakdownParams}` : query}`, { credentials: 'include', signal: controller.signal })
       ));
       if (responses.some((response) => !response.ok)) throw new Error('Dashboard request failed');
       const [summary, timeseries, breakdowns] = await Promise.all(responses.map((response) => response.json()));
@@ -468,7 +510,8 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
         }
       }
       if (this.allowed() && !controller.signal.aborted) {
-        this.data.set({ summary, registration: timeseries.registration, sections: breakdowns.sections, heatmap });
+        this.data.set({ summary, registration: timeseries.registration, sections: breakdowns.sections, heatmap,
+          filters: Object.fromEntries(breakdownParams.entries()) });
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -573,16 +616,21 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
 
   exportData(data: Dashboard, json: boolean): void {
     if (!this.allowed()) return;
+    const csvCell = (value: string): string => {
+      const safe = /^\s*[=+\-@]/.test(value) ? `'${value}` : value;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
     const lines = [
       'metric,value',
+      ...Object.entries(data.filters).map(([key, value]) => `${csvCell(key)},${csvCell(value)}`),
       ...Object.entries(data.summary.users).map(([key, value]) => `${key},${value}`),
       '', 'day,registered',
       ...data.registration.map((point) => `${point.day},${point.registered}`),
       '', 'section_metric,value',
       ...Object.entries(data.sections).flatMap(([name, section]) =>
         section.available && section.counts
-          ? Object.entries(section.counts).map(([key, value]) => `${name}_${key},${value}`)
-          : [`${name},unavailable`]),
+          ? Object.entries(section.counts).map(([key, value]) => `${csvCell(`${name}_${key}`)},${value}`)
+          : [`${csvCell(name)},unavailable`]),
       '', 'weekday_utc,hour_utc,messages_sent',
       ...(data.heatmap?.map((cell) => `${cell.weekday},${cell.hour},${cell.sent}`) ?? ['unavailable'])
     ];

@@ -230,6 +230,11 @@ The registration cards for today, the last seven days and the last 30 days
 use UTC calendar days including today, regardless of the selected period.
 Message records without a group ID are not necessarily one-to-one messages:
 older or incomplete records may also be missing that identifier.
+The platform filter applies only to reporting-platform and app-version
+counts. The helpdesk department filter applies only to helpdesk status, SLA,
+first-note and resolution metrics; the department breakdown remains unfiltered.
+Other sections cannot be attributed reliably and remain unfiltered. Both
+filters are recorded in the dashboard audit log.
 Helpdesk SLA risk is unavailable unless both
 `ANALYTICS_HELPDESK_SLA_TARGET_MINUTES` and
 `ANALYTICS_HELPDESK_SLA_RISK_MINUTES` are configured as positive whole minutes,

@@ -21,11 +21,12 @@ class AnalyticsDashboardScreen extends ConsumerStatefulWidget {
 
 class _AnalyticsDashboardScreenState
     extends ConsumerState<AnalyticsDashboardScreen> {
-  DashboardFilter _filter = (range: '7d', start: null, end: null);
+  DashboardFilter _filter = (range: '7d', start: null, end: null, platform: null, department: null);
   bool _live = true;
   Timer? _timer;
   StreamSubscription<void>? _analyticsSubscription;
   final _userController = TextEditingController();
+  final _departmentController = TextEditingController();
   String? _lookupUser;
 
   @override
@@ -51,6 +52,7 @@ class _AnalyticsDashboardScreenState
     _timer?.cancel();
     _analyticsSubscription?.cancel();
     _userController.dispose();
+    _departmentController.dispose();
     super.dispose();
   }
 
@@ -264,7 +266,23 @@ class _AnalyticsDashboardScreenState
         range: 'custom',
         start: _date(result.start),
         end: _date(result.end),
+        platform: _filter.platform,
+        department: _filter.department,
       );
+    });
+  }
+
+  void _applyDepartment() {
+    final value = _departmentController.text.trim();
+    if (RegExp(r'[\x00-\x1f\x7f]').hasMatch(value)) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_text('Invalid department', 'מחלקה לא תקינה', 'قسم غير صالح')),
+      ));
+      return;
+    }
+    setState(() {
+      _filter = (range: _filter.range, start: _filter.start, end: _filter.end,
+        platform: _filter.platform, department: value.isEmpty ? null : value);
     });
   }
 
@@ -274,6 +292,8 @@ class _AnalyticsDashboardScreenState
       'range': _filter.range,
       if (_filter.start != null) 'start': _filter.start!,
       if (_filter.end != null) 'end': _filter.end!,
+      if (_filter.platform != null) 'platform': _filter.platform!,
+      if (_filter.department != null) 'department': _filter.department!,
       'total': data.total,
       'approved': data.approved,
       'statusZero': data.statusZero,
@@ -302,8 +322,17 @@ class _AnalyticsDashboardScreenState
     if (json) {
       output = const JsonEncoder.withIndent('  ').convert(values);
     } else {
+      String csvCell(String value) {
+        final safe = RegExp(r'^\s*[=+\-@]').hasMatch(value) ? "'$value" : value;
+        return '"${safe.replaceAll('"', '""')}"';
+      }
       final lines = <String>[
         'metric,value',
+        'range,${csvCell(_filter.range)}',
+        if (_filter.start != null) 'start,${csvCell(_filter.start!)}',
+        if (_filter.end != null) 'end,${csvCell(_filter.end!)}',
+        if (_filter.platform != null) 'platform,${csvCell(_filter.platform!)}',
+        if (_filter.department != null) 'department,${csvCell(_filter.department!)}',
         'total,${data.total}',
         'approved,${data.approved}',
         'status_zero,${data.statusZero}',
@@ -319,9 +348,9 @@ class _AnalyticsDashboardScreenState
         'section_metric,value',
         ...data.sections.entries.expand(
           (section) => section.value == null
-              ? ['${section.key},unavailable']
+              ? ['${csvCell(section.key)},unavailable']
               : section.value!.entries.map(
-                  (value) => '${section.key}_${value.key},${value.value}',
+                  (value) => '${csvCell('${section.key}_${value.key}')},${value.value}',
                 ),
         ),
         '',
@@ -390,55 +419,99 @@ class _AnalyticsDashboardScreenState
           children: [
             Material(
               color: Theme.of(context).colorScheme.surfaceContainerLow,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    for (final item in [
-                      ('today', _text('Today', 'היום', 'اليوم')),
-                      ('7d', _text('Last 7 days', '7 ימים', 'آخر 7 أيام')),
-                      ('30d', _text('Last 30 days', '30 ימים', 'آخر 30 يومًا')),
-                    ])
-                      ChoiceChip(
-                        label: Text(item.$2),
-                        selected: _filter.range == item.$1,
-                        onSelected: (_) => setState(() {
-                          _filter = (range: item.$1, start: null, end: null);
-                        }),
-                      ),
-                    ActionChip(
-                      label: Text(
-                        _filter.range == 'custom'
-                            ? '${_filter.start} – ${_filter.end}'
-                            : _text('Custom', 'מותאם', 'مخصص'),
-                      ),
-                      onPressed: _selectCustomRange,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: math.min(250, MediaQuery.sizeOf(context).height * 0.4)),
+                child: SingleChildScrollView(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
                     ),
-                    FilterChip(
-                      avatar: Icon(_live ? Icons.sync : Icons.pause, size: 18),
-                      label: Text(
-                        _live
-                            ? _text('Live', 'חי', 'مباشر')
-                            : _text('Paused', 'מושהה', 'متوقف'),
-                      ),
-                      selected: _live,
-                      onSelected: (value) => setState(() => _live = value),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        for (final item in [
+                          ('today', _text('Today', 'היום', 'اليوم')),
+                          ('7d', _text('Last 7 days', '7 ימים', 'آخر 7 أيام')),
+                          ('30d', _text('Last 30 days', '30 ימים', 'آخر 30 يومًا')),
+                        ])
+                          ChoiceChip(
+                            label: Text(item.$2),
+                            selected: _filter.range == item.$1,
+                            onSelected: (_) => setState(() {
+                              _filter = (range: item.$1, start: null, end: null,
+                                platform: _filter.platform, department: _filter.department);
+                            }),
+                          ),
+                        ActionChip(
+                          label: Text(
+                            _filter.range == 'custom'
+                                ? '${_filter.start} – ${_filter.end}'
+                                : _text('Custom', 'מותאם', 'مخصص'),
+                          ),
+                          onPressed: _selectCustomRange,
+                        ),
+                        DropdownButton<String>(
+                          value: _filter.platform ?? '',
+                          hint: Text(_text('Client platform', 'פלטפורמת לקוח', 'منصة العميل')),
+                          items: [
+                            DropdownMenuItem(value: '', child: Text(_text('All platforms', 'כל הפלטפורמות', 'كل المنصات'))),
+                            for (final platform in ['android', 'ios', 'web', 'windows', 'macos', 'linux', 'fuchsia'])
+                              DropdownMenuItem(value: platform, child: Text(platform)),
+                          ],
+                          onChanged: (value) => setState(() {
+                            _filter = (range: _filter.range, start: _filter.start, end: _filter.end,
+                              platform: value == null || value.isEmpty ? null : value,
+                              department: _filter.department);
+                          }),
+                        ),
+                        SizedBox(
+                          width: 200,
+                          child: TextField(
+                            controller: _departmentController,
+                            maxLength: 64,
+                            decoration: InputDecoration(
+                              labelText: _text('Helpdesk department', 'מחלקת מוקד', 'قسم الدعم'),
+                              counterText: '',
+                            ),
+                            onSubmitted: (_) => _applyDepartment(),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: _text('Apply department', 'החל מחלקה', 'تطبيق القسم'),
+                          onPressed: _applyDepartment,
+                          icon: const Icon(Icons.check),
+                        ),
+                        FilterChip(
+                          avatar: Icon(_live ? Icons.sync : Icons.pause, size: 18),
+                          label: Text(
+                            _live
+                                ? _text('Live', 'חי', 'مباشر')
+                                : _text('Paused', 'מושהה', 'متوقف'),
+                          ),
+                          selected: _live,
+                          onSelected: (value) => setState(() => _live = value),
+                        ),
+                        IconButton(
+                          tooltip: _text('Refresh', 'רענון', 'تحديث'),
+                          onPressed: () {
+                            ref.invalidate(dashboardDataProvider(_filter));
+                            ref.invalidate(dashboardHeatmapProvider(_filter));
+                          },
+                          icon: const Icon(Icons.refresh),
+                        ),
+                        Text(_text(
+                          'Platform filters platform and version counts; department filters helpdesk metrics only.',
+                          'הפלטפורמה מסננת ספירות פלטפורמות וגרסאות; המחלקה מסננת מדדי מוקד בלבד.',
+                          'تصفّي المنصة أعداد المنصات والإصدارات؛ ويصفّي القسم مقاييس الدعم فقط.',
+                        )),
+                        if (_filter.department != null)
+                          Text('${_text('Applied department', 'מחלקה פעילה', 'القسم المطبّق')}: ${_filter.department}'),
+                      ],
                     ),
-                    IconButton(
-                      tooltip: _text('Refresh', 'רענון', 'تحديث'),
-                      onPressed: () {
-                        ref.invalidate(dashboardDataProvider(_filter));
-                        ref.invalidate(dashboardHeatmapProvider(_filter));
-                      },
-                      icon: const Icon(Icons.refresh),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -747,9 +820,9 @@ class _AnalyticsDashboardScreenState
               (
                 'helpdeskDepartments',
                 _text(
-                  'Tickets by department (top 100)',
-                  'קריאות לפי מחלקה (100 מובילות)',
-                  'الطلبات حسب القسم (أعلى 100)',
+                  'All tickets by department (top 100)',
+                  'כל הקריאות לפי מחלקה (100 מובילות)',
+                  'كل الطلبات حسب القسم (أعلى 100)',
                 ),
               ),
               (
