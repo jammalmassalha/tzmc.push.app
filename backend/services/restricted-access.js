@@ -140,7 +140,7 @@ function createRestrictedAccess({ mysqlLogsService }) {
         }
     }
 
-    return { assertInteraction, resolveReplySecretary, filterDeliverable, gate };
+    return { assertInteraction, resolveReplySecretary, filterDeliverable, gate, isRestricted };
 }
 
 module.exports = { createRestrictedAccess };

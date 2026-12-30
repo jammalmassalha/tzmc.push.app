@@ -5927,7 +5927,11 @@ const { createAnalyticsDashboardRouter } = require('./backend/routes/analytics-d
 app.use(['/api/admin/dashboard', '/notify/api/admin/dashboard'], createAnalyticsDashboardRouter({
     pool: mysqlLogsService.pool,
     adminUserIds: process.env.ANALYTICS_ADMIN_USER_IDS,
-    restrictedGate: restrictedAccess.gate
+    isRestricted: restrictedAccess.isRestricted,
+    workerStatus: () => ({
+        shuttle: require('./backend/workers/shuttle-sheet-sync.worker').getShuttleSyncWorkerStatus(),
+        shuttleOperations: require('./backend/workers/shuttle-operations-sync.worker').getShuttleOperationsSyncWorkerStatus()
+    })
 }));
 
 app.use(restrictedAccess.gate);
@@ -6095,6 +6099,9 @@ io.on('connection', (socket) => {
     });
 });
 
+const { createAnalyticsActivityRecorder } = require('./backend/services/analytics-activity');
+const analyticsActivityRecorder = createAnalyticsActivityRecorder({ pool: mysqlLogsService.pool });
+
 registerAuthController(app, {
     normalizeUserCandidate,
     buildUserLookupAliases,
@@ -6145,6 +6152,8 @@ registerAuthController(app, {
     APP_SERVER_TOKEN,
     BADGE_RESET_ALL_ALLOWED_USERS,
     lookupUserByWindowsUsername,
+    recordAnalyticsActivity: analyticsActivityRecorder.record,
+    isAnalyticsAdmin: require('./backend/services/analytics-access').createAnalyticsAdminChecker(process.env.ANALYTICS_ADMIN_USER_IDS),
     mysqlLogsService
 });
 

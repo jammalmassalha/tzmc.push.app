@@ -9,6 +9,7 @@ import {
   ViewChild,
   computed,
   effect,
+  inject,
   signal
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -54,6 +55,7 @@ import { HelpdeskTicketDialogComponent } from './dialogs/helpdesk-ticket-dialog.
 import { HelpdeskTicketDetailDialogComponent } from './dialogs/helpdesk-ticket-detail-dialog.component';
 import { HelpdeskUsersManagementDialogComponent } from './dialogs/helpdesk-users-management-dialog.component';
 import { ShuttleShiftOptionsAdminDialogComponent } from './dialogs/shuttle-shift-options-admin-dialog.component';
+import { ChatApiService } from '../../core/services/chat-api.service';
 
 type MessageRenderPart =
   | { kind: 'text'; text: string }
@@ -296,6 +298,13 @@ const SHUTTLE_UI_TEXT: Record<ShuttleLanguage, Record<ShuttleUiTextKey, string>>
   styleUrl: './chat-shell.component.scss'
 })
 export class ChatShellComponent implements OnInit, OnDestroy, AfterViewInit {
+  readonly analyticsAccess = inject(ChatApiService).analyticsAccess;
+
+  openAnalytics(): void {
+    if (this.analyticsAccess()) {
+      void this.router.navigate(['/analytics']);
+    }
+  }
   @ViewChild(CdkVirtualScrollViewport) contactsViewport?: CdkVirtualScrollViewport;
   @ViewChild('messagesPanel') messagesPanel?: ElementRef<HTMLDivElement>;
   @ViewChild('fileInput') fileInputRef?: ElementRef<HTMLInputElement>;

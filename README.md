@@ -133,15 +133,36 @@ Copy `backend/.env.example` to `.env` in the project root. Required variables:
 
 Optional variables: `REDIS_URL`, `LOGS_BACKUP_SHEET_URL`, `SHUTTLE_USER_ORDERS_URL`, `WEBHOOK_REGISTRY_JSON`.
 
-The experimental backend analytics summary requires applying
-`backend/migrations/06-analytics-audit.sql` before use. `ANALYTICS_ADMIN_USER_IDS`
-is a comma-separated allowlist; if unset it defaults to `0546799693,0505203520`
-(an empty value denies everyone). The `/api/admin/dashboard/summary` endpoint
-requires a valid session, writes an audit record before each query, and accepts
-`range=today|7d|30d|custom` with `start` and `end` dates (`YYYY-MM-DD`) for
-custom ranges. Ranges use UTC and an inclusive end date. Registration timestamps
-are interpreted as UTC; status counts are current, not historical snapshots.
-This endpoint is a partial foundation, not the complete dashboard or telemetry.
+### Executive activity dashboard
+
+Apply `backend/migrations/06-analytics-audit.sql` and
+`backend/migrations/07-analytics-activity.sql` before starting the server.
+`backend/migrations/08-analytics-indexes.sql` adds query indexes; apply it
+during a maintenance window after the subscriber, message and helpdesk tables
+exist, since indexing large tables may take time.
+`ANALYTICS_ADMIN_USER_IDS` is a comma-separated allowlist; if unset it defaults
+to `0546799693,0505203520` (an empty value denies everyone). Authenticated
+session responses provide the client navigation capability; missing or
+unverifiable capabilities deny access. The server independently checks the
+validated session, the allowlist and account restrictions on each dashboard
+request. An unavailable audit store denies access.
+
+The `/api/admin/dashboard/summary`, `/timeseries`, `/breakdowns`,
+`/failed-resets`, `/stuck-outbox`, `/workers`, `/user-activity` and
+`/audit/export` endpoints audit each request. Most accept `range=today|7d|30d|custom`
+with inclusive `start` and `end` dates (`YYYY-MM-DD`) for custom ranges, bounded
+to 366 days. `/user-activity` additionally requires `userId`; `/audit/export`
+accepts `format=json|csv`. `/stuck-outbox` and `/workers` report current state
+and do not accept date filters. Ranges use UTC; registration timestamps are
+interpreted as UTC. Subscriber status counts are current, not historical.
+
+Activity and login-method counts start only after the activity migration and
+deployment; older activity cannot be reconstructed. Message receipt counts are
+per stored message record, not per recipient, and tickets, resets and shuttle
+breakdowns are cohorts created during the selected range. A missing source is
+reported as unavailable, never as zero. Other requested operational telemetry,
+including platform, push-open, scanner, SLA and API latency data, is not yet
+collected.
 
 `CORS_ALLOWED_ORIGINS` is a comma-separated list of exact browser origins
 allowed to call the API with credentials. It defaults to the TZMC web app

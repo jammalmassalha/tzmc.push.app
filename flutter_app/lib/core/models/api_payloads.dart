@@ -518,6 +518,7 @@ class SessionResponse extends Equatable {
   final int? expiresInSeconds;
   final bool? legacyLoginDisabled;
   final bool? isRestricted;
+  final bool? canViewAnalytics;
 
   const SessionResponse({
     required this.authenticated,
@@ -531,6 +532,7 @@ class SessionResponse extends Equatable {
     this.expiresInSeconds,
     this.legacyLoginDisabled,
     this.isRestricted,
+    this.canViewAnalytics,
   });
 
   @override
@@ -546,6 +548,7 @@ class SessionResponse extends Equatable {
         expiresInSeconds,
         legacyLoginDisabled,
         isRestricted,
+        canViewAnalytics,
       ];
 
   factory SessionResponse.fromJson(Map<String, dynamic> json) {
@@ -561,6 +564,7 @@ class SessionResponse extends Equatable {
       expiresInSeconds: json['expiresInSeconds'] as int?,
       legacyLoginDisabled: json['legacyLoginDisabled'] as bool?,
       isRestricted: json['isRestricted'] as bool?,
+      canViewAnalytics: json['canViewAnalytics'] as bool?,
     );
   }
 }

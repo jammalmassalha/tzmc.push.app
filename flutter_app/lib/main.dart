@@ -25,6 +25,7 @@ import 'shared/theme/app_theme.dart';
 import 'features/auth/presentation/auth_state.dart';
 import 'features/auth/presentation/login_screen.dart';
 import 'features/chat/presentation/chat_shell_screen.dart';
+import 'features/analytics_dashboard/presentation/dashboard_screen.dart';
 
 /// The app never writes to the console (web, iOS, Android): `debugPrint` is a
 /// no-op and plain `print` calls are swallowed by the root zone.
@@ -226,6 +227,9 @@ class _AuthRouterState extends ConsumerState<AuthRouter> {
           ref.read(pushNotificationServiceProvider).completeLaunchRouting();
         }
       });
+    }
+    if (targetPath == AppRoutes.analytics) {
+      return const AnalyticsDashboardScreen();
     }
     return ChatShellScreen(
       key: const ValueKey('chat-shell'),

@@ -17,6 +17,7 @@ const MAX_RETRIES = parseInt(process.env.SHUTTLE_OPS_SYNC_MAX_RETRIES || '10');
 
 let syncWorkerRunning = false;
 let syncWorkerInterval = null;
+let lastPollAt = null;
 
 // These will be injected when the worker starts
 let fetchWithRetry = null;
@@ -89,6 +90,7 @@ async function processPendingShuttleOperationsOrders(dbPool) {
     console.warn('[ShuttleOpsSync Worker] Database pool is not available');
     return;
   }
+  lastPollAt = new Date().toISOString();
 
   try {
     // Fetch pending or recoverable failed orders
@@ -197,7 +199,8 @@ function getShuttleOperationsSyncWorkerStatus() {
     running: syncWorkerRunning,
     pollIntervalMs: POLL_INTERVAL_MS,
     batchSize: BATCH_SIZE,
-    maxRetries: MAX_RETRIES
+    maxRetries: MAX_RETRIES,
+    lastPollAt
   };
 }
 

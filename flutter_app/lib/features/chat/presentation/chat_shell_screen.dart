@@ -22,6 +22,7 @@ import '../../../core/services/accessibility_service.dart';
 import '../../../core/services/chat_store_service.dart';
 import '../../../core/services/push_notification_service.dart';
 import '../../auth/presentation/auth_state.dart';
+import '../../analytics_dashboard/data/dashboard_data.dart';
 import '../../helpdesk/presentation/helpdesk_screen.dart';
 import '../../password_reset/data/password_reset_demo.dart';
 import '../../password_reset/presentation/password_reset_bot_screen.dart';
@@ -156,11 +157,12 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       final session = await ref
           .read(chatApiServiceProvider)
           .getSessionInfo(forceRefresh: true);
-      final isRestricted = session?.isRestricted;
-      if (!mounted || isRestricted == null) return;
+      if (!mounted || session == null) return;
+      final bool isRestricted =
+          session.isRestricted ?? ref.read<bool>(isUserRestrictedProvider);
       ref
           .read(authStateProvider.notifier)
-          .updateUserRestrictedStatus(isRestricted);
+          .updateUserRestrictedStatus(isRestricted, canViewAnalytics: session.canViewAnalytics ?? false);
     } catch (_) {
       // Offline / transient failure — the next tick retries.
     }
@@ -954,6 +956,13 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
         subtitle: 'שיחות ועדכונים ארגוניים',
         onTap: () => _selectTab(MainTab.chats),
       ),
+      if (ref.watch(analyticsAccessProvider))
+        _DashboardModuleCardData(
+          key: 'analytics',
+          title: 'לוח נתונים ניהולי',
+          subtitle: 'נתונים ומגמות פעילות',
+          onTap: () => Navigator.of(context).pushNamed(AppRoutes.analytics),
+        ),
       _DashboardModuleCardData(
         key: 'groups',
         title: 'קבוצות',
@@ -1559,6 +1568,8 @@ IconData _defaultDashboardModuleIcon(String key) {
   switch (key) {
     case 'chats':
       return Icons.chat_bubble_outline;
+    case 'analytics':
+      return Icons.insights_outlined;
     case 'groups':
       return Icons.groups_outlined;
     case 'helpdesk':
