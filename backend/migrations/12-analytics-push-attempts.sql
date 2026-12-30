@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS `AnalyticsPushAttempts` (
+  `HourUtc` DATETIME NOT NULL,
+  `Channel` ENUM('fcm', 'webpush') NOT NULL,
+  `Accepted` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `Failed` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `Pruned` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`HourUtc`, `Channel`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

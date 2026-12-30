@@ -56,9 +56,9 @@ function registerAuthController(app, deps = {}) {
         isAnalyticsAdmin = () => false,
         windowsSsoConfig
     } = deps;
-    const recordActivity = (user, method) => {
+    const recordActivity = (user, method, platform = null, version = null) => {
         if (typeof recordAnalyticsActivity !== 'function') return;
-        Promise.resolve().then(() => recordAnalyticsActivity(user, method)).catch((error) => {
+        Promise.resolve().then(() => recordAnalyticsActivity(user, method, platform, version)).catch((error) => {
             console.error('[ANALYTICS] Activity recording failed:', error.message);
         });
     };
@@ -178,7 +178,9 @@ function registerAuthController(app, deps = {}) {
         if (!user) {
             return res.json({ authenticated: false, user: null });
         }
-        recordActivity(user, 'activity');
+        const platform = req.body?.clientPlatform ?? req.query?.clientPlatform ?? null;
+        const version = req.body?.clientVersion ?? null;
+        recordActivity(user, 'activity', platform, version);
 
         // Left out when the status cannot be read, so clients keep what they had.
         let isRestricted;

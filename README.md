@@ -136,7 +136,11 @@ Optional variables: `REDIS_URL`, `LOGS_BACKUP_SHEET_URL`, `SHUTTLE_USER_ORDERS_U
 ### Executive activity dashboard
 
 Apply `backend/migrations/06-analytics-audit.sql` and
-`backend/migrations/07-analytics-activity.sql` before starting the server.
+`backend/migrations/07-analytics-activity.sql` and
+`backend/migrations/09-analytics-client-platform.sql`, and
+`backend/migrations/10-analytics-client-events.sql`, and
+`backend/migrations/11-analytics-client-outbox.sql`, and
+`backend/migrations/12-analytics-push-attempts.sql` before starting the server.
 `backend/migrations/08-analytics-indexes.sql` adds query indexes; apply it
 during a maintenance window after the subscriber, message and helpdesk tables
 exist, since indexing large tables may take time.
@@ -148,21 +152,59 @@ validated session, the allowlist and account restrictions on each dashboard
 request. An unavailable audit store denies access.
 
 The `/api/admin/dashboard/summary`, `/timeseries`, `/breakdowns`,
-`/failed-resets`, `/stuck-outbox`, `/workers`, `/user-activity` and
+`/message-heatmap`, `/failed-resets`, `/stuck-outbox`, `/workers`, `/user-activity` and
 `/audit/export` endpoints audit each request. Most accept `range=today|7d|30d|custom`
 with inclusive `start` and `end` dates (`YYYY-MM-DD`) for custom ranges, bounded
 to 366 days. `/user-activity` additionally requires `userId`; `/audit/export`
 accepts `format=json|csv`. `/stuck-outbox` and `/workers` report current state
 and do not accept date filters. Ranges use UTC; registration timestamps are
 interpreted as UTC. Subscriber status counts are current, not historical.
+The registration delta compares the selected period with the immediately
+preceding UTC period of equal length; a zero previous count has no percentage.
 
 Activity and login-method counts start only after the activity migration and
 deployment; older activity cannot be reconstructed. Message receipt counts are
 per stored message record, not per recipient, and tickets, resets and shuttle
 breakdowns are cohorts created during the selected range. A missing source is
 reported as unavailable, never as zero. Other requested operational telemetry,
-including platform, push-open, scanner, SLA and API latency data, is not yet
+including push-open, offline scanner events, SLA and API latency data, is not yet
 collected.
+
+Platform breakdowns count distinct authenticated users reporting each platform
+in the selected period, starting after deployment and migration 09. A user can
+appear under more than one platform, and iPads are included in iOS. These are
+client-reported platforms, not device counts; older clients do not report them.
+App-version counts likewise reflect distinct reporting users per version in the
+selected period, not installs; versions unavailable to the client are omitted.
+The version and helpdesk department breakdowns show up to 100 groups; the
+department counts describe tickets created in the selected period.
+Reset latency is the mean from request creation to the recorded successful AD
+status update, excluding missing or negative timings. The average is omitted
+when no valid samples exist; AD error codes reflect failed requests in the
+selected cohort.
+Scanner counts are successfully reported online barcode detections and OCR
+completions after migration 10. Only the event type and a random id are sent;
+the scanned barcode, recognized text and image are never included. Offline
+or failed reports are not replayed and therefore are not included.
+Push counts start after migration 12 and represent FCM and web-push attempt
+results through the main server path, including retries. Accepted means the
+push provider accepted an attempt, not that a device received or opened it.
+Web-push failures also include skipped subscription attempts; only FCM token
+pruning is measured. Standalone worker sends and failed telemetry writes are
+not included. Flutter additionally reports foreground FCM receipts and opens
+while an authenticated session and network are available; these reports omit
+notification contents and are not replayed. Background receipts, browser
+service-worker events and opens before authentication are not measured, so
+these counts do not represent total delivery or a valid CTR.
+Client outbox totals are snapshots reported by authenticated installations:
+pending and retrying totals include only reports from the last 10 minutes.
+Stale reports are counted separately for the prior 30 days. Offline devices
+and devices that have not reported are not included, and the same installation
+can temporarily have separate reports when different accounts use it.
+
+The message heatmap groups message records by UTC weekday (Monday first) and
+hour. Password reset stage counts are current flags for the selected creation
+cohort, not sequential conversion rates.
 
 `CORS_ALLOWED_ORIGINS` is a comma-separated list of exact browser origins
 allowed to call the API with credentials. It defaults to the TZMC web app

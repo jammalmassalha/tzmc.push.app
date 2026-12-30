@@ -11,6 +11,7 @@ import 'dart:isolate';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../features/it_helpdesk_agent/data/it_helpdesk_agent_response.dart';
 import '../config/app_config.dart';
@@ -127,8 +128,23 @@ class ChatApiService {
 
     // Cache expired or missing - fetch from API
     try {
+      String? clientVersion;
+      try {
+        final info = await PackageInfo.fromPlatform().timeout(const Duration(seconds: 2));
+        if (RegExp(r'^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[a-zA-Z0-9.-]{1,19})?$').hasMatch(info.version)) {
+          clientVersion = info.version;
+        } else {
+          debugPrint('[ANALYTICS] App version is unavailable or invalid');
+        }
+      } catch (error) {
+        debugPrint('[ANALYTICS] App version could not be read: $error');
+      }
       final response = await _client.post<Map<String, dynamic>>(
         ApiEndpoints.sessionStatus,
+        data: {
+          'clientPlatform': kIsWeb ? 'web' : defaultTargetPlatform.name.toLowerCase(),
+          if (clientVersion != null) 'clientVersion': clientVersion,
+        },
         retryOptions: const RetryOptions(retries: 1, timeout: Duration(seconds: 8)),
       );
 

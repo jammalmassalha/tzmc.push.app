@@ -21,6 +21,10 @@ void main() {
       container.read(dashboardDataProvider(filter).future),
       throwsA(isA<StateError>()),
     );
+    await expectLater(
+      container.read(dashboardHeatmapProvider(filter).future),
+      throwsA(isA<StateError>()),
+    );
   });
 
   test('restricted accounts do not gain analytics access', () {
@@ -63,13 +67,39 @@ void main() {
             currentUserProvider.overrideWithValue(user),
             isUserRestrictedProvider.overrideWithValue(false),
             analyticsPermissionProvider.overrideWithValue(true),
+            dashboardHeatmapProvider(filter).overrideWith(
+              (ref) async => List.generate(
+                168,
+                (index) => MessageHeatmapCell(
+                  index ~/ 24,
+                  index % 24,
+                  index == 0 ? 3 : 0,
+                ),
+              ),
+            ),
             dashboardDataProvider(filter).overrideWith(
               (ref) async => const DashboardData(
                 total: 3,
                 approved: 2,
                 statusZero: 1,
                 registered: 1,
+                previousRegistered: 3,
                 registration: [RegistrationPoint('2026-12-30', 1)],
+                sections: {
+                  'passwordReset': {
+                    'requested': 3,
+                    'birthYearVerified': 2,
+                    'smsVerified': 1,
+                    'encrypted': 1,
+                    'adSuccess': 1,
+                  },
+                  'messages': {
+                    'sent': 3,
+                    'delivered': 2,
+                    'read': 1,
+                    'unread': 2,
+                  },
+                },
               ),
             ),
           ],
@@ -79,6 +109,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Executive activity'), findsOneWidget);
       expect(find.text('Total subscribers'), findsOneWidget);
+      expect(find.text('-2 vs previous period'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Message peak hours (UTC)'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Message peak hours (UTC)'), findsOneWidget);
+      expect(find.byTooltip('Mon 00:00 UTC: 3'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Reset stages'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Reset stages'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Message receipt status'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        find.text('Messages sent: 3  ·  Delivered records: 2'),
+        findsOneWidget,
+      );
       await tester.pumpWidget(const SizedBox());
     });
   }

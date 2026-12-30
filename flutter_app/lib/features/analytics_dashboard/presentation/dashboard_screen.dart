@@ -31,6 +31,7 @@ class _AnalyticsDashboardScreenState
     _timer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (_live && ref.read(analyticsAccessProvider)) {
         ref.invalidate(dashboardDataProvider(_filter));
+        ref.invalidate(dashboardHeatmapProvider(_filter));
       }
     });
   }
@@ -63,8 +64,81 @@ class _AnalyticsDashboardScreenState
       'mau': ('Monthly active', 'פעילים חודשיים', 'نشط شهريًا'),
       'smsLogins': ('SMS logins', 'כניסות SMS', 'دخول SMS'),
       'windowsLogins': ('Windows logins', 'כניסות Windows', 'دخول Windows'),
+      'reportingUsers': (
+        'Users reporting platform',
+        'משתמשים שדיווחו פלטפורמה',
+        'المستخدمون الذين أبلغوا عن المنصة',
+      ),
+      'android': ('Android', 'Android', 'Android'),
+      'ios': ('iOS (including iPad)', 'iOS כולל iPad', 'iOS بما في ذلك iPad'),
+      'web': ('Web', 'דפדפן', 'الويب'),
+      'windows': ('Windows', 'Windows', 'Windows'),
+      'macos': ('macOS', 'macOS', 'macOS'),
+      'linux': ('Linux', 'Linux', 'Linux'),
+      'fuchsia': ('Fuchsia', 'Fuchsia', 'Fuchsia'),
+      'barcode': ('Barcode scans', 'סריקות ברקוד', 'مسح الباركود'),
+      'ocr': ('OCR completions', 'פעולות OCR שהושלמו', 'عمليات OCR المكتملة'),
+      'reportingDevices': (
+        'Recent reports',
+        'דיווחים עדכניים',
+        'التقارير الحديثة',
+      ),
+      'staleDevices': (
+        'Stale reports',
+        'דיווחים לא עדכניים',
+        'التقارير القديمة',
+      ),
+      'outboxPending': (
+        'Pending in recent reports',
+        'ממתינות בדיווחים עדכניים',
+        'المعلّقة في التقارير الحديثة',
+      ),
+      'outboxRetrying': (
+        'Retrying in recent reports',
+        'בניסיון חוזר בדיווחים עדכניים',
+        'إعادة المحاولة في التقارير الحديثة',
+      ),
+      'fcmAccepted': (
+        'FCM accepted attempts',
+        'ניסיונות FCM שהתקבלו',
+        'محاولات FCM المقبولة',
+      ),
+      'fcmFailed': (
+        'FCM failed attempts',
+        'ניסיונות FCM שנכשלו',
+        'محاولات FCM الفاشلة',
+      ),
+      'fcmPruned': (
+        'FCM invalid tokens pruned',
+        'אסימוני FCM לא תקינים שהוסרו',
+        'رموز FCM غير الصالحة المحذوفة',
+      ),
+      'webPushAccepted': (
+        'Web push accepted attempts',
+        'ניסיונות דחיפת דפדפן שהתקבלו',
+        'محاولات دفع الويب المقبولة',
+      ),
+      'webPushFailed': (
+        'Web push failed or skipped attempts',
+        'ניסיונות דחיפת דפדפן שנכשלו או דולגו',
+        'محاولات دفع الويب الفاشلة أو المتجاوزة',
+      ),
+      'pushOpen': (
+        'Reported notification opens',
+        'פתיחות התראות שדווחו',
+        'فتح الإشعارات المبلغ عنه',
+      ),
+      'pushForegroundReceived': (
+        'Reported foreground receipts',
+        'קבלות בחזית שדווחו',
+        'الاستلام في المقدمة المبلغ عنه',
+      ),
       'sent': ('Messages sent', 'הודעות שנשלחו', 'رسائل مرسلة'),
-      'delivered': ('Delivered records', 'מסירות שנרשמו', 'عمليات التسليم المسجلة'),
+      'delivered': (
+        'Delivered records',
+        'מסירות שנרשמו',
+        'عمليات التسليم المسجلة',
+      ),
       'read': ('Read records', 'קריאות שנרשמו', 'عمليات القراءة المسجلة'),
       'unread': ('Unread records', 'רשומות שלא נקראו', 'سجلات غير مقروءة'),
       'grouped': ('Group messages', 'הודעות בקבוצות', 'رسائل المجموعات'),
@@ -73,11 +147,25 @@ class _AnalyticsDashboardScreenState
       'terminal': ('Resolved/closed', 'טופלו או נסגרו', 'تم حلها أو إغلاقها'),
       'open': ('Open', 'פתוחות', 'مفتوحة'),
       'requested': ('Requested', 'בקשות', 'الطلبات'),
-      'birthYearVerified': ('Birth year verified', 'שנת לידה אומתה', 'تم التحقق من سنة الميلاد'),
+      'birthYearVerified': (
+        'Birth year verified',
+        'שנת לידה אומתה',
+        'تم التحقق من سنة الميلاد',
+      ),
       'smsVerified': ('SMS verified', 'SMS אומת', 'تم التحقق من SMS'),
       'encrypted': ('Encrypted', 'הוצפנו', 'مشفرة'),
       'adSuccess': ('AD successful', 'AD הצליח', 'نجاح AD'),
       'adFailed': ('AD failed', 'AD נכשל', 'فشل AD'),
+      'adLatencySamples': (
+        'Successful AD timings',
+        'דגימות זמן AD מוצלחות',
+        'عينات وقت AD الناجحة',
+      ),
+      'avgAdLatencySeconds': (
+        'Average AD completion (seconds)',
+        'משך ממוצע עד השלמת AD (שניות)',
+        'متوسط إكمال AD (بالثواني)',
+      ),
       'expired': ('Expired', 'פג תוקף', 'منتهية الصلاحية'),
       'bookings': ('Bookings', 'הזמנות', 'الحجوزات'),
       'pending': ('Pending', 'ממתינות', 'قيد الانتظار'),
@@ -125,6 +213,7 @@ class _AnalyticsDashboardScreenState
   }
 
   Future<void> _export(DashboardData data, bool json) async {
+    final heatmap = ref.read(dashboardHeatmapProvider(_filter)).value;
     final values = <String, Object>{
       'range': _filter.range,
       if (_filter.start != null) 'start': _filter.start!,
@@ -133,10 +222,22 @@ class _AnalyticsDashboardScreenState
       'approved': data.approved,
       'statusZero': data.statusZero,
       'registered': data.registered,
+      'previousRegistered': data.previousRegistered,
       'registration': data.registration
           .map((point) => {'day': point.day, 'registered': point.count})
           .toList(),
       'sections': data.sections,
+      'messageHeatmap':
+          heatmap
+              ?.map(
+                (cell) => {
+                  'weekday': cell.weekday,
+                  'hour': cell.hour,
+                  'sent': cell.sent,
+                },
+              )
+              .toList() ??
+          'unavailable',
     };
     final String output;
     if (json) {
@@ -148,6 +249,7 @@ class _AnalyticsDashboardScreenState
         'approved,${data.approved}',
         'status_zero,${data.statusZero}',
         'registered,${data.registered}',
+        'previous_registered,${data.previousRegistered}',
         '',
         'date,registered',
         ...data.registration.map((point) => '${point.day},${point.count}'),
@@ -160,6 +262,12 @@ class _AnalyticsDashboardScreenState
                   (value) => '${section.key}_${value.key},${value.value}',
                 ),
         ),
+        '',
+        'weekday_utc,hour_utc,messages_sent',
+        if (heatmap == null)
+          'unavailable'
+        else
+          ...heatmap.map((cell) => '${cell.weekday},${cell.hour},${cell.sent}'),
       ];
       output = lines.join('\r\n');
     }
@@ -262,8 +370,10 @@ class _AnalyticsDashboardScreenState
                     ),
                     IconButton(
                       tooltip: _text('Refresh', 'רענון', 'تحديث'),
-                      onPressed: () =>
-                          ref.invalidate(dashboardDataProvider(_filter)),
+                      onPressed: () {
+                        ref.invalidate(dashboardDataProvider(_filter));
+                        ref.invalidate(dashboardHeatmapProvider(_filter));
+                      },
                       icon: const Icon(Icons.refresh),
                     ),
                   ],
@@ -293,16 +403,18 @@ class _AnalyticsDashboardScreenState
 
   Widget _buildContent(DashboardData data) {
     final theme = Theme.of(context);
-    final cards = [
+    final cards = <(String, int, IconData, int?)>[
       (
         _text('Total subscribers', 'כלל הרשומים', 'إجمالي المشتركين'),
         data.total,
         Icons.people_outline,
+        null,
       ),
       (
         _text('Approved status', 'סטטוס מאושר', 'الحالة المعتمدة'),
         data.approved,
         Icons.verified_user_outlined,
+        null,
       ),
       (
         _text(
@@ -312,11 +424,13 @@ class _AnalyticsDashboardScreenState
         ),
         data.statusZero,
         Icons.person_outline,
+        null,
       ),
       (
         _text('New in period', 'נרשמו בתקופה', 'مسجلون خلال الفترة'),
         data.registered,
         Icons.person_add_alt,
+        data.registered - data.previousRegistered,
       ),
     ];
     return LayoutBuilder(
@@ -369,6 +483,11 @@ class _AnalyticsDashboardScreenState
                             ),
                           ),
                           Text(card.$1, style: theme.textTheme.labelLarge),
+                          if (card.$4 case final delta?)
+                            Text(
+                              '${delta >= 0 ? '+' : ''}$delta ${_text('vs previous period', 'לעומת התקופה הקודמת', 'مقارنة بالفترة السابقة')}',
+                              style: theme.textTheme.labelSmall,
+                            ),
                         ],
                       ),
                     ),
@@ -422,6 +541,12 @@ class _AnalyticsDashboardScreenState
               ),
             ),
             const SizedBox(height: 16),
+            _buildHeatmap(),
+            const SizedBox(height: 16),
+            if (data.sections['passwordReset'] case final reset?)
+              _buildResetStages(reset),
+            if (data.sections['messages'] case final messages?)
+              _buildMessageChart(messages),
             for (final section in [
               (
                 'activity',
@@ -431,14 +556,78 @@ class _AnalyticsDashboardScreenState
                   'النشاط منذ بدء الجمع',
                 ),
               ),
+              (
+                'platforms',
+                _text(
+                  'Reporting platforms (users may overlap)',
+                  'פלטפורמות מדווחות (תיתכן חפיפה)',
+                  'المنصات المبلّغ عنها (قد يتكرر المستخدم)',
+                ),
+              ),
+              (
+                'versions',
+                _text(
+                  'Reported app versions (users may overlap)',
+                  'גרסאות אפליקציה מדווחות (תיתכן חפיפה)',
+                  'إصدارات التطبيق المبلّغ عنها (قد يتكرر المستخدم)',
+                ),
+              ),
+              (
+                'scanner',
+                _text(
+                  'Scanner reports (online only)',
+                  'דיווחי סריקה (בחיבור בלבד)',
+                  'تقارير المسح (عبر الاتصال فقط)',
+                ),
+              ),
+              (
+                'clientOutbox',
+                _text(
+                  'Client outbox (reports under 10 minutes)',
+                  'תור לקוח (דיווחים עד 10 דקות)',
+                  'قائمة العميل (تقارير أقل من 10 دقائق)',
+                ),
+              ),
+              (
+                'pushAttempts',
+                _text(
+                  'Push attempts (accepted, not delivered)',
+                  'ניסיונות דחיפה (התקבלו, לא בהכרח נמסרו)',
+                  'محاولات الدفع (مقبولة، لا تعني التسليم)',
+                ),
+              ),
+              (
+                'pushClientEvents',
+                _text(
+                  'Push client reports (online only)',
+                  'דיווחי דחיפה מהלקוח (בחיבור בלבד)',
+                  'تقارير الدفع من العميل (عبر الاتصال فقط)',
+                ),
+              ),
               ('messages', _text('Messages', 'הודעות', 'الرسائل')),
               ('helpdesk', _text('Helpdesk', 'מוקד תמיכה', 'الدعم الفني')),
+              (
+                'helpdeskDepartments',
+                _text(
+                  'Tickets by department (top 100)',
+                  'קריאות לפי מחלקה (100 מובילות)',
+                  'الطلبات حسب القسم (أعلى 100)',
+                ),
+              ),
               (
                 'passwordReset',
                 _text(
                   'Password resets',
                   'איפוסי סיסמה',
                   'إعادة تعيين كلمات المرور',
+                ),
+              ),
+              (
+                'resetErrors',
+                _text(
+                  'AD failures by error code (top 100)',
+                  'כשלי AD לפי קוד שגיאה (100 מובילים)',
+                  'إخفاقات AD حسب رمز الخطأ (أعلى 100)',
                 ),
               ),
               ('shuttle', _text('Shuttle', 'הסעות', 'النقل')),
@@ -459,6 +648,8 @@ class _AnalyticsDashboardScreenState
                             'البيانات غير متاحة',
                           ),
                         )
+                      else if (data.sections[section.$1]!.isEmpty)
+                        Text(_text('No records', 'אין נתונים', 'لا توجد سجلات'))
                       else
                         Wrap(
                           spacing: 16,
@@ -466,7 +657,9 @@ class _AnalyticsDashboardScreenState
                           children: data.sections[section.$1]!.entries
                               .map(
                                 (entry) => Chip(
-                                  label: Text('${_metricLabel(entry.key)}: ${entry.value}'),
+                                  label: Text(
+                                    '${_metricLabel(entry.key)}: ${entry.value}',
+                                  ),
                                 ),
                               )
                               .toList(),
@@ -491,6 +684,277 @@ class _AnalyticsDashboardScreenState
           ],
         );
       },
+    );
+  }
+
+  Widget _buildHeatmap() {
+    final theme = Theme.of(context);
+    final result = ref.watch(dashboardHeatmapProvider(_filter));
+    final weekdays = [
+      _text('Mon', 'ב׳', 'الاثنين'),
+      _text('Tue', 'ג׳', 'الثلاثاء'),
+      _text('Wed', 'ד׳', 'الأربعاء'),
+      _text('Thu', 'ה׳', 'الخميس'),
+      _text('Fri', 'ו׳', 'الجمعة'),
+      _text('Sat', 'ש׳', 'السبت'),
+      _text('Sun', 'א׳', 'الأحد'),
+    ];
+    return Card.outlined(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _text(
+                'Message peak hours (UTC)',
+                'שעות שיא בהודעות (UTC)',
+                'ساعات ذروة الرسائل (UTC)',
+              ),
+              style: theme.textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            result.when(
+              loading: () => const LinearProgressIndicator(),
+              error: (_, _) => Text(
+                _text(
+                  'Data unavailable',
+                  'הנתונים אינם זמינים',
+                  'البيانات غير متاحة',
+                ),
+              ),
+              data: (cells) {
+                final maximum = math.max(
+                  1,
+                  cells.map((cell) => cell.sent).reduce(math.max),
+                );
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const SizedBox(width: 55),
+                            for (var hour = 0; hour < 24; hour++)
+                              SizedBox(
+                                width: 24,
+                                child: Text(
+                                  hour % 3 == 0 ? '$hour' : '',
+                                  style: theme.textTheme.labelSmall,
+                                ),
+                              ),
+                          ],
+                        ),
+                        for (var day = 0; day < 7; day++)
+                          Row(
+                            children: [
+                              SizedBox(
+                                width: 55,
+                                child: Text(
+                                  weekdays[day],
+                                  style: theme.textTheme.labelSmall,
+                                ),
+                              ),
+                              for (var hour = 0; hour < 24; hour++)
+                                Tooltip(
+                                  message:
+                                      '${weekdays[day]} ${hour.toString().padLeft(2, '0')}:00 UTC: ${cells[day * 24 + hour].sent}',
+                                  child: Semantics(
+                                    label:
+                                        '${weekdays[day]} $hour UTC: ${cells[day * 24 + hour].sent}',
+                                    child: Container(
+                                      width: 22,
+                                      height: 22,
+                                      margin: const EdgeInsets.all(1),
+                                      decoration: BoxDecoration(
+                                        color: Color.lerp(
+                                          theme
+                                              .colorScheme
+                                              .surfaceContainerHighest,
+                                          theme.colorScheme.primary,
+                                          cells[day * 24 + hour].sent / maximum,
+                                        ),
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMessageChart(Map<String, int> counts) {
+    final theme = Theme.of(context);
+    const keys = ['sent', 'delivered', 'read', 'unread'];
+    if (keys.any((key) => !counts.containsKey(key)) ||
+        counts['read']! + counts['unread']! != counts['sent']!) {
+      return Card.outlined(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            _text(
+              'Message chart unavailable',
+              'תרשים ההודעות אינו זמין',
+              'مخطط الرسائل غير متاح',
+            ),
+          ),
+        ),
+      );
+    }
+    final sent = counts['sent']!;
+    final read = counts['read']!;
+    final unread = counts['unread']!;
+    final delivered = counts['delivered']!;
+    return Card.outlined(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _text(
+                'Message receipt status',
+                'סטטוס מסירת הודעות',
+                'حالة تسليم الرسائل',
+              ),
+              style: theme.textTheme.titleLarge,
+            ),
+            Text(
+              _text(
+                'Counts are per message record; receipt categories may overlap.',
+                'הספירה לפי רשומות הודעה; קטגוריות המסירה עשויות לחפוף.',
+                'الأعداد لكل سجل رسالة وقد تتداخل فئات التسليم.',
+              ),
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '${_metricLabel('sent')}: $sent  ·  ${_metricLabel('delivered')}: $delivered',
+            ),
+            const SizedBox(height: 6),
+            LinearProgressIndicator(
+              value: sent == 0 ? 0 : (delivered / sent).clamp(0, 1).toDouble(),
+            ),
+            const SizedBox(height: 12),
+            Semantics(
+              label:
+                  '${_metricLabel('read')}: $read, ${_metricLabel('unread')}: $unread',
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: SizedBox(
+                  height: 12,
+                  child: sent == 0
+                      ? ColoredBox(
+                          color: theme.colorScheme.surfaceContainerHighest,
+                        )
+                      : Row(
+                          children: [
+                            if (read > 0)
+                              Expanded(
+                                flex: read,
+                                child: ColoredBox(
+                                  color: theme.colorScheme.primary,
+                                ),
+                              ),
+                            if (unread > 0)
+                              Expanded(
+                                flex: unread,
+                                child: ColoredBox(
+                                  color: theme.colorScheme.tertiary,
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '${_metricLabel('read')}: $read  ·  ${_metricLabel('unread')}: $unread',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildResetStages(Map<String, int> counts) {
+    final theme = Theme.of(context);
+    const stages = [
+      'requested',
+      'birthYearVerified',
+      'smsVerified',
+      'encrypted',
+      'adSuccess',
+    ];
+    if (stages.any((key) => !counts.containsKey(key))) {
+      return Card.outlined(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            _text(
+              'Reset stage data unavailable',
+              'נתוני שלבי האיפוס אינם זמינים',
+              'بيانات مراحل إعادة التعيين غير متاحة',
+            ),
+          ),
+        ),
+      );
+    }
+    final total = counts['requested']!;
+    return Card.outlined(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _text('Reset stages', 'שלבי איפוס', 'مراحل إعادة التعيين'),
+              style: theme.textTheme.titleLarge,
+            ),
+            Text(
+              _text(
+                'Current flags for the selected cohort, not conversion rates.',
+                'נתונים עדכניים לתקופה שנבחרה, לא שיעורי המרה.',
+                'الحالات الحالية للفترة المحددة، وليست معدلات تحويل.',
+              ),
+              style: theme.textTheme.bodySmall,
+            ),
+            for (final key in stages)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  children: [
+                    Expanded(flex: 2, child: Text(_metricLabel(key))),
+                    Expanded(
+                      flex: 3,
+                      child: LinearProgressIndicator(
+                        value: total == 0
+                            ? 0
+                            : (counts[key]! / total).clamp(0, 1).toDouble(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text('${counts[key]}'),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 

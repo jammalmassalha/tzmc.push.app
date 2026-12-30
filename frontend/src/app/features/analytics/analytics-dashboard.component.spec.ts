@@ -50,4 +50,54 @@ describe('analytics access', () => {
     expect(fixture.nativeElement.textContent).toContain('הגישה נדחתה');
     fixture.destroy();
   });
+
+  it('shows UTC message buckets and reset stages from available data', async () => {
+    const cells = Array.from({ length: 168 }, (_, index) => ({
+      weekday: Math.floor(index / 24), hour: index % 24, sent: index === 0 ? 3 : 0
+    }));
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      const body = url.includes('/failed-resets') ? { rows: [{ id: 7, error_code: '0x80070005' }] }
+        : url.includes('/message-heatmap') ? { timezone: 'UTC', cells }
+        : url.includes('/summary') ? { users: { total: 3, approved: 2, statusZero: 1, registered: 1, previousRegistered: 3 } }
+        : url.includes('/timeseries') ? { registration: [] }
+        : { sections: {
+          passwordReset: { available: true, counts: {
+            requested: 3, birthYearVerified: 2, smsVerified: 1, encrypted: 1, adSuccess: 1
+          } },
+          messages: { available: true, counts: { sent: 3, delivered: 2, read: 1, unread: 2 } }
+        } };
+      return new Response(JSON.stringify(body));
+    });
+    await TestBed.configureTestingModule({
+      imports: [AnalyticsDashboardComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ChatApiService, useValue: { analyticsAccess: signal(true) } },
+        { provide: ChatStoreService, useValue: { isAuthenticated: () => true } }
+      ]
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AnalyticsDashboardComponent);
+    fixture.detectChanges();
+    await fixture.componentInstance.refresh();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.heatmap-cell').length).toBe(168);
+    expect(fixture.nativeElement.querySelector('.heatmap-cell').title).toContain('00:00 UTC: 3');
+    expect(fixture.nativeElement.querySelectorAll('.reset-stage').length).toBe(5);
+    expect(fixture.nativeElement.querySelector('.message-chart').getAttribute('aria-label')).toContain('קריאות: 1');
+    expect(fixture.nativeElement.textContent).toContain('-2 לעומת התקופה הקודמת');
+    fixture.componentInstance.detailKind.set('failed-resets');
+    await fixture.componentInstance.loadDetail();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.detail-row').textContent).toContain('0x80070005');
+    expect(String(fetchSpy.mock.calls.at(-1)?.[0])).toContain('/failed-resets?range=7d');
+    fixture.componentInstance.detailKind.set('user-activity');
+    fixture.componentInstance.detailUser.set('invalid');
+    const calls = fetchSpy.mock.calls.length;
+    await fixture.componentInstance.loadDetail();
+    expect(fetchSpy.mock.calls.length).toBe(calls);
+    expect(fixture.componentInstance.detailError()).toBe('מספר טלפון לא תקין');
+    fixture.destroy();
+  });
 });

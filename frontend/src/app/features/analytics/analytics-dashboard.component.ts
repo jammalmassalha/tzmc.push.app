@@ -9,14 +9,17 @@ import { ChatStoreService } from '../../core/services/chat-store.service';
 import { ChatApiService } from '../../core/services/chat-api.service';
 
 interface Summary {
-  users: { total: number; approved: number; statusZero: number; registered: number };
+  users: { total: number; approved: number; statusZero: number; registered: number; previousRegistered: number };
 }
 interface Point { day: string; registered: number }
+interface HeatmapCell { weekday: number; hour: number; sent: number }
 interface Section { available: boolean; counts?: Record<string, number> }
+type DetailKind = 'failed-resets' | 'stuck-outbox' | 'workers' | 'user-activity';
 interface Dashboard {
   summary: Summary;
   registration: Point[];
   sections: Record<string, Section>;
+  heatmap: HeatmapCell[] | null;
 }
 
 @Component({
@@ -42,8 +45,8 @@ interface Dashboard {
           }
           <button mat-button [class.selected]="range() === 'custom'" (click)="setRange('custom')">מותאם</button>
           @if (range() === 'custom') {
-            <label>מתאריך <input type="date" [value]="startDate()" (change)="startDate.set($any($event.target).value)"></label>
-            <label>עד תאריך <input type="date" [value]="endDate()" (change)="endDate.set($any($event.target).value)"></label>
+            <label>מתאריך <input type="date" [value]="startDate()" (change)="startDate.set($any($event.target).value); clearDetail()"></label>
+            <label>עד תאריך <input type="date" [value]="endDate()" (change)="endDate.set($any($event.target).value); clearDetail()"></label>
             <button mat-button (click)="refresh()">החל</button>
           }
           <button mat-button (click)="live.set(!live())">{{ live() ? 'עדכון חי' : 'מושהה' }}</button>
@@ -60,6 +63,9 @@ interface Dashboard {
                   <mat-icon>{{ card.icon }}</mat-icon>
                   <strong>{{ card.value }}</strong>
                   <span>{{ card.label }}</span>
+                  @if (card.delta !== undefined) {
+                    <small>{{ card.delta >= 0 ? '+' : '' }}{{ card.delta }} לעומת התקופה הקודמת</small>
+                  }
                 </mat-card-content>
               </mat-card>
             }
@@ -75,20 +81,124 @@ interface Dashboard {
               </div>
             </mat-card-content>
           </mat-card>
+          <mat-card appearance="outlined" class="section">
+            <mat-card-content>
+              <h2>שעות שיא בהודעות (UTC)</h2>
+              @if (snapshot.heatmap; as cells) {
+                <div class="heatmap" dir="ltr">
+                  <div class="heatmap-row">
+                    <span></span>
+                    @for (hour of hours; track hour) {
+                      <small>{{ hour % 3 === 0 ? hour : '' }}</small>
+                    }
+                  </div>
+                  @for (day of weekdays; track $index; let dayIndex = $index) {
+                    <div class="heatmap-row">
+                      <small>{{ day }}</small>
+                      @for (hour of hours; track hour) {
+                        <span class="heatmap-cell" [style.opacity]="heatmapOpacity(cells, dayIndex, hour)"
+                          [title]="heatmapLabel(cells, dayIndex, hour)"
+                          [attr.aria-label]="heatmapLabel(cells, dayIndex, hour)"></span>
+                      }
+                    </div>
+                  }
+                </div>
+              } @else { <span>הנתונים אינם זמינים</span> }
+            </mat-card-content>
+          </mat-card>
+          @if (snapshot.sections['passwordReset']; as reset) {
+            @if (reset.available) {
+              @if (reset.counts; as counts) {
+                @if (hasResetStages(counts)) {
+                  <mat-card appearance="outlined" class="section">
+                    <mat-card-content>
+                      <h2>שלבי איפוס</h2>
+                      <p>נתונים עדכניים לתקופה שנבחרה, לא שיעורי המרה.</p>
+                      @for (stage of resetStages; track stage) {
+                        <div class="reset-stage">
+                          <span>{{ metricLabel(stage) }}</span>
+                          <progress [value]="counts[stage]" [max]="resetTotal(counts)"></progress>
+                          <span>{{ counts[stage] }}</span>
+                        </div>
+                      }
+                    </mat-card-content>
+                  </mat-card>
+                }
+              }
+            }
+          }
+          @if (snapshot.sections['messages']; as messages) {
+            @if (messages.available) {
+              @if (messages.counts; as counts) {
+                @if (hasMessageChart(counts)) {
+                  <mat-card appearance="outlined" class="section">
+                    <mat-card-content>
+                      <h2>סטטוס מסירת הודעות</h2>
+                      <p>הספירה לפי רשומות הודעה; קטגוריות המסירה עשויות לחפוף.</p>
+                      <p>הודעות שנשלחו: {{ counts['sent'] }} · מסירות שנרשמו: {{ counts['delivered'] }}</p>
+                      <progress [value]="counts['delivered']" [max]="messageTotal(counts)"></progress>
+                      <div class="message-chart" role="img"
+                        [attr.aria-label]="'קריאות: ' + counts['read'] + ', לא נקראו: ' + counts['unread']">
+                        <span class="read" [style.width.%]="messagePercent(counts, 'read')"></span>
+                        <span class="unread" [style.width.%]="messagePercent(counts, 'unread')"></span>
+                      </div>
+                      <p>קריאות: {{ counts['read'] }} · לא נקראו: {{ counts['unread'] }}</p>
+                    </mat-card-content>
+                  </mat-card>
+                }
+              }
+            }
+          }
           @for (section of sectionNames; track section.key) {
             <mat-card appearance="outlined" class="section">
               <mat-card-content>
                 <h2>{{ section.label }}</h2>
                 @if (snapshot.sections[section.key]; as details) {
                   @if (details.available) {
-                    @for (count of details.counts | keyvalue; track count.key) {
-                      <span class="count">{{ metricLabel(count.key) }}: {{ count.value }}</span>
-                    }
+                    @if (details.counts && (details.counts | keyvalue).length) {
+                      @for (count of details.counts | keyvalue; track count.key) {
+                        <span class="count">{{ metricLabel(count.key) }}: {{ count.value }}</span>
+                      }
+                    } @else { <span>אין נתונים</span> }
                   } @else { <span>הנתונים אינם זמינים</span> }
                 }
               </mat-card-content>
             </mat-card>
           }
+          <mat-card appearance="outlined" class="section">
+            <mat-card-content>
+              <h2>פירוט תפעולי</h2>
+              <nav aria-label="פירוט תפעולי">
+                @for (item of details; track item.kind) {
+                  <button mat-button [class.selected]="detailKind() === item.kind" (click)="selectDetail(item.kind)">
+                    {{ item.label }}
+                  </button>
+                }
+              </nav>
+              @if (detailKind() === 'user-activity') {
+                <label>מספר טלפון
+                  <input type="tel" [value]="detailUser()" (input)="detailUser.set($any($event.target).value)">
+                </label>
+                <button mat-button (click)="loadDetail()">חיפוש</button>
+              }
+              @if (detailLoading()) { <p aria-live="polite">טוען נתונים…</p> }
+              @if (detailError()) { <p role="alert">{{ detailError() }}</p> }
+              @if (!detailLoading() && detailLoaded() && detailRows().length === 0 && !detailError()) {
+                <p>אין נתונים</p>
+              }
+              @if (detailRows().length) {
+                <div class="detail-rows">
+                  @for (row of detailRows(); track $index) {
+                    <div class="detail-row">
+                      @for (field of row | keyvalue; track field.key) {
+                        <span><strong>{{ field.key }}</strong>: {{ field.value }}</span>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            </mat-card-content>
+          </mat-card>
           <p>נתוני פעילות נוספים אינם זמינים עדיין.</p>
         }
       </main>
@@ -110,6 +220,16 @@ interface Dashboard {
     .count { display: inline-block; margin: .25rem; padding: .5rem; border: 1px solid #aaa; border-radius: 1rem; }
     .chart { height: 150px; display: flex; gap: 2px; align-items: end; direction: ltr; }
     .bar { flex: 1; min-width: 1px; background: var(--mat-sys-primary, #0b57d0); }
+    .heatmap { overflow-x: auto; }
+    .heatmap-row { display: grid; grid-template-columns: 3rem repeat(24, 1.4rem); gap: 2px; margin-bottom: 2px; }
+    .heatmap-cell { height: 1.4rem; border-radius: 3px; background: var(--mat-sys-primary, #0b57d0); }
+    .reset-stage { display: grid; grid-template-columns: minmax(8rem, 1fr) 2fr auto; gap: .5rem; align-items: center; margin-top: .5rem; }
+    .reset-stage progress { width: 100%; }
+    .message-chart { display: flex; height: .75rem; background: var(--mat-sys-surface-container-highest, #ddd); border-radius: .25rem; overflow: hidden; }
+    .message-chart .read { background: var(--mat-sys-primary, #0b57d0); }
+    .message-chart .unread { background: var(--mat-sys-tertiary, #7d5260); }
+    .detail-rows { max-height: 22rem; overflow: auto; }
+    .detail-row { display: flex; flex-wrap: wrap; gap: .75rem; border-bottom: 1px solid var(--mat-sys-outline-variant, #aaa); padding: .5rem 0; }
   `]
 })
 export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
@@ -122,6 +242,12 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
   readonly loading = signal(false);
   readonly error = signal(false);
   readonly data = signal<Dashboard | null>(null);
+  readonly detailKind = signal<DetailKind | null>(null);
+  readonly detailUser = signal('');
+  readonly detailRows = signal<Record<string, unknown>[]>([]);
+  readonly detailLoading = signal(false);
+  readonly detailLoaded = signal(false);
+  readonly detailError = signal('');
   readonly ranges = [
     { value: 'today', label: 'היום' },
     { value: '7d', label: '7 ימים' },
@@ -129,13 +255,31 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
   ];
   readonly sectionNames = [
     { key: 'activity', label: 'פעילות מאז תחילת איסוף הנתונים' },
+    { key: 'platforms', label: 'פלטפורמות מדווחות (תיתכן חפיפה בין משתמשים)' },
+    { key: 'versions', label: 'גרסאות אפליקציה מדווחות (תיתכן חפיפה בין משתמשים)' },
+    { key: 'scanner', label: 'דיווחי סריקה (בחיבור בלבד)' },
+    { key: 'clientOutbox', label: 'תור לקוח (דיווחים עד 10 דקות)' },
+    { key: 'pushAttempts', label: 'ניסיונות דחיפה (התקבלו, לא בהכרח נמסרו)' },
+    { key: 'pushClientEvents', label: 'דיווחי דחיפה מהלקוח (בחיבור בלבד)' },
     { key: 'messages', label: 'הודעות' },
     { key: 'helpdesk', label: 'מוקד תמיכה' },
+    { key: 'helpdeskDepartments', label: 'קריאות לפי מחלקה (100 מובילות)' },
     { key: 'passwordReset', label: 'איפוסי סיסמה' },
+    { key: 'resetErrors', label: 'כשלי AD לפי קוד שגיאה (100 מובילים)' },
     { key: 'shuttle', label: 'הסעות' }
+  ];
+  readonly weekdays = ['ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳', 'א׳'];
+  readonly hours = Array.from({ length: 24 }, (_, hour) => hour);
+  readonly resetStages = ['requested', 'birthYearVerified', 'smsVerified', 'encrypted', 'adSuccess'];
+  readonly details: Array<{ kind: DetailKind; label: string }> = [
+    { kind: 'failed-resets', label: 'איפוסים שנכשלו' },
+    { kind: 'stuck-outbox', label: 'תורים תקועים' },
+    { kind: 'workers', label: 'עובדים' },
+    { kind: 'user-activity', label: 'פעילות משתמש' }
   ];
   private timer?: ReturnType<typeof setInterval>;
   private request?: AbortController;
+  private detailRequest?: AbortController;
 
   allowed(): boolean {
     return this.store.isAuthenticated() && this.api.analyticsAccess();
@@ -149,11 +293,91 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     if (this.timer) clearInterval(this.timer);
     this.request?.abort();
+    this.detailRequest?.abort();
   }
 
   setRange(range: string): void {
+    this.clearDetail();
     this.range.set(range);
     void this.refresh();
+  }
+
+  clearDetail(): void {
+    this.detailRequest?.abort();
+    this.detailKind.set(null);
+    this.detailRows.set([]);
+    this.detailLoaded.set(false);
+    this.detailError.set('');
+    this.detailLoading.set(false);
+  }
+
+  selectDetail(kind: DetailKind): void {
+    this.clearDetail();
+    this.detailKind.set(kind);
+    if (kind !== 'user-activity') void this.loadDetail();
+  }
+
+  async loadDetail(): Promise<void> {
+    this.detailRequest?.abort();
+    const kind = this.detailKind();
+    this.detailRows.set([]);
+    this.detailLoaded.set(false);
+    this.detailError.set('');
+    this.detailLoading.set(false);
+    if (!this.allowed() || !kind) return;
+    const user = this.detailUser().trim();
+    if (kind === 'user-activity' && !/^05\d{8}$/.test(user)) {
+      this.detailError.set('מספר טלפון לא תקין');
+      return;
+    }
+    const params = new URLSearchParams();
+    if (kind === 'failed-resets' || kind === 'user-activity') {
+      params.set('range', this.range());
+      if (this.range() === 'custom') {
+        params.set('start', this.startDate());
+        params.set('end', this.endDate());
+      }
+    }
+    if (kind === 'user-activity') params.set('userId', user);
+    const controller = new AbortController();
+    this.detailRequest = controller;
+    this.detailLoading.set(true);
+    try {
+      const base = `${getNotifyBaseUrl(runtimeConfig.notifyReplyUrl)}/api/admin/dashboard`;
+      const query = params.size ? `?${params}` : '';
+      const response = await fetch(`${base}/${kind}${query}`, {
+        credentials: 'include', signal: controller.signal
+      });
+      if (!response.ok) throw new Error('Detail request failed');
+      const data = await response.json();
+      let rows: Record<string, unknown>[];
+      let partial = false;
+      if (kind === 'workers') {
+        rows = Object.entries(data.workers as Record<string, Record<string, unknown>>)
+          .map(([worker, status]) => ({ worker, ...status }));
+      } else if (kind === 'stuck-outbox') {
+        rows = [];
+        for (const [source, section] of Object.entries(data.sections as Record<string, { available: boolean; rows?: Record<string, unknown>[] }>)) {
+          if (!section.available || !Array.isArray(section.rows)) {
+            partial = true;
+          } else {
+            rows.push(...section.rows.map((row) => ({ source, ...row })));
+          }
+        }
+      } else {
+        if (!Array.isArray(data.rows)) throw new Error('Invalid detail response');
+        rows = data.rows;
+      }
+      if (!controller.signal.aborted && this.allowed()) {
+        this.detailRows.set(rows);
+        this.detailLoaded.set(true);
+        if (partial) this.detailError.set('חלק מהנתונים אינם זמינים');
+      }
+    } catch {
+      if (!controller.signal.aborted) this.detailError.set('לא ניתן לטעון נתונים');
+    } finally {
+      if (!controller.signal.aborted) this.detailLoading.set(false);
+    }
   }
 
   async refresh(): Promise<void> {
@@ -184,13 +408,27 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
     }
     const query = `?${params}`;
     try {
+      const heatmapRequest = fetch(`${base}/message-heatmap${query}`, {
+        credentials: 'include', signal: controller.signal
+      }).catch(() => null);
       const responses = await Promise.all(['summary', 'timeseries', 'breakdowns'].map((endpoint) =>
         fetch(`${base}/${endpoint}${query}`, { credentials: 'include', signal: controller.signal })
       ));
       if (responses.some((response) => !response.ok)) throw new Error('Dashboard request failed');
       const [summary, timeseries, breakdowns] = await Promise.all(responses.map((response) => response.json()));
+      const heatmapResponse = await heatmapRequest;
+      let heatmap: HeatmapCell[] | null = null;
+      if (heatmapResponse?.ok) {
+        const body = await heatmapResponse.json().catch(() => null);
+        if (body?.timezone === 'UTC' && Array.isArray(body.cells) && body.cells.length === 168 &&
+            body.cells.every((cell: HeatmapCell, index: number) =>
+              cell.weekday === Math.floor(index / 24) && cell.hour === index % 24 &&
+              Number.isInteger(cell.sent) && cell.sent >= 0)) {
+          heatmap = body.cells;
+        }
+      }
       if (this.allowed() && !controller.signal.aborted) {
-        this.data.set({ summary, registration: timeseries.registration, sections: breakdowns.sections });
+        this.data.set({ summary, registration: timeseries.registration, sections: breakdowns.sections, heatmap });
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -202,12 +440,13 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
     }
   }
 
-  cards(users: Summary['users']): Array<{ label: string; value: number; icon: string }> {
+  cards(users: Summary['users']): Array<{ label: string; value: number; icon: string; delta?: number }> {
     return [
       { label: 'כלל הרשומים', value: users.total, icon: 'people' },
       { label: 'סטטוס מאושר', value: users.approved, icon: 'verified_user' },
       { label: 'סטטוס 0 ללא חריג', value: users.statusZero, icon: 'person' },
-      { label: 'נרשמו בתקופה', value: users.registered, icon: 'person_add' }
+      { label: 'נרשמו בתקופה', value: users.registered, icon: 'person_add',
+        delta: users.registered - users.previousRegistered }
     ];
   }
 
@@ -215,15 +454,54 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
     return Math.max(value > 0 ? 2 : 0, value * 100 / Math.max(1, ...points.map((point) => point.registered)));
   }
 
+  hasResetStages(counts: Record<string, number>): boolean {
+    return this.resetStages.every((stage) => Number.isFinite(counts[stage]));
+  }
+
+  hasMessageChart(counts: Record<string, number>): boolean {
+    return ['sent', 'delivered', 'read', 'unread'].every((key) => Number.isFinite(counts[key])) &&
+      counts['read'] + counts['unread'] === counts['sent'];
+  }
+
+  messageTotal(counts: Record<string, number>): number {
+    return Math.max(1, counts['sent']);
+  }
+
+  messagePercent(counts: Record<string, number>, key: 'read' | 'unread'): number {
+    return 100 * counts[key] / this.messageTotal(counts);
+  }
+
+  resetTotal(counts: Record<string, number>): number {
+    return Math.max(1, counts['requested']);
+  }
+
+  heatmapOpacity(cells: HeatmapCell[], day: number, hour: number): number {
+    const maximum = Math.max(1, ...cells.map((cell) => cell.sent));
+    return 0.1 + 0.9 * cells[day * 24 + hour].sent / maximum;
+  }
+
+  heatmapLabel(cells: HeatmapCell[], day: number, hour: number): string {
+    return `${this.weekdays[day]} ${String(hour).padStart(2, '0')}:00 UTC: ${cells[day * 24 + hour].sent}`;
+  }
+
   metricLabel(key: string): string {
     const labels: Record<string, string> = {
       dau: 'פעילים יומיים', wau: 'פעילים שבועיים', mau: 'פעילים חודשיים',
+      reportingUsers: 'משתמשים שדיווחו פלטפורמה', android: 'Android', ios: 'iOS כולל iPad',
+      web: 'דפדפן', windows: 'Windows', macos: 'macOS', linux: 'Linux', fuchsia: 'Fuchsia',
+      barcode: 'סריקות ברקוד', ocr: 'פעולות OCR שהושלמו',
+      reportingDevices: 'דיווחים עדכניים', staleDevices: 'דיווחים לא עדכניים',
+      outboxPending: 'ממתינות בדיווחים עדכניים', outboxRetrying: 'בניסיון חוזר בדיווחים עדכניים',
+      fcmAccepted: 'ניסיונות FCM שהתקבלו', fcmFailed: 'ניסיונות FCM שנכשלו', fcmPruned: 'אסימוני FCM לא תקינים שהוסרו',
+      webPushAccepted: 'ניסיונות דפדפן שהתקבלו', webPushFailed: 'ניסיונות דפדפן שנכשלו או דולגו',
+      pushOpen: 'פתיחות התראות שדווחו', pushForegroundReceived: 'קבלות בחזית שדווחו',
       smsLogins: 'כניסות SMS', windowsLogins: 'כניסות Windows', sent: 'הודעות שנשלחו',
       delivered: 'מסירות שנרשמו', read: 'קריאות שנרשמו', unread: 'רשומות שלא נקראו',
       grouped: 'הודעות בקבוצות', attachments: 'עם קבצים מצורפים', tickets: 'קריאות',
       terminal: 'טופלו או נסגרו', open: 'פתוחות', requested: 'בקשות',
       birthYearVerified: 'שנת לידה אומתה', smsVerified: 'SMS אומת', encrypted: 'הוצפנו',
       adSuccess: 'AD הצליח', adFailed: 'AD נכשל', expired: 'פג תוקף', bookings: 'הזמנות',
+      adLatencySamples: 'דגימות זמן AD מוצלחות', avgAdLatencySeconds: 'משך ממוצע עד השלמת AD (שניות)',
       pending: 'ממתינות', processing: 'בטיפול', failed: 'נכשלו', synced: 'סונכרנו'
     };
     return labels[key] ?? key;
@@ -240,7 +518,9 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
       ...Object.entries(data.sections).flatMap(([name, section]) =>
         section.available && section.counts
           ? Object.entries(section.counts).map(([key, value]) => `${name}_${key},${value}`)
-          : [`${name},unavailable`])
+          : [`${name},unavailable`]),
+      '', 'weekday_utc,hour_utc,messages_sent',
+      ...(data.heatmap?.map((cell) => `${cell.weekday},${cell.hour},${cell.sent}`) ?? ['unavailable'])
     ];
     const blob = new Blob([json ? JSON.stringify(data, null, 2) : lines.join('\r\n')],
       { type: json ? 'application/json' : 'text/csv' });

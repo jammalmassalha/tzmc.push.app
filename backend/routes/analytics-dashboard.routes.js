@@ -81,13 +81,16 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
             return res.status(400).json({ error: error.message });
         }
         try {
+            const previousStart = new Date(Date.parse(filters.start) - (Date.parse(filters.endExclusive) - Date.parse(filters.start)));
             const [rows] = await pool.execute(
                 `SELECT COUNT(*) AS total,
                     COALESCE(SUM(TRIM(COALESCE(\`Staus\`, '')) = '1' OR TRIM(COALESCE(\`ExeptionStatus\`, '')) = '1'), 0) AS approved,
                     COALESCE(SUM(TRIM(COALESCE(\`Staus\`, '')) = '0' AND TRIM(COALESCE(\`ExeptionStatus\`, '')) IN ('', '0')), 0) AS statusZero,
-                    COALESCE(SUM(\`DateTimeRegistration\` >= ? AND \`DateTimeRegistration\` < ?), 0) AS registered
+                    COALESCE(SUM(\`DateTimeRegistration\` >= ? AND \`DateTimeRegistration\` < ?), 0) AS registered,
+                    COALESCE(SUM(\`DateTimeRegistration\` >= ? AND \`DateTimeRegistration\` < ?), 0) AS previousRegistered
                  FROM \`Subscribe\``,
-                [filters.start.slice(0, 19).replace('T', ' '), filters.endExclusive.slice(0, 19).replace('T', ' ')]
+                [filters.start.slice(0, 19).replace('T', ' '), filters.endExclusive.slice(0, 19).replace('T', ' '),
+                    previousStart.toISOString().slice(0, 19).replace('T', ' '), filters.start.slice(0, 19).replace('T', ' ')]
             );
             const row = rows[0];
             return res.json({
@@ -96,7 +99,8 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                     total: Number(row.total),
                     approved: Number(row.approved),
                     statusZero: Number(row.statusZero),
-                    registered: Number(row.registered)
+                    registered: Number(row.registered),
+                    previousRegistered: Number(row.previousRegistered)
                 }
             });
         } catch (error) {
@@ -133,6 +137,37 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
         }
     });
 
+    router.get('/message-heatmap', async (req, res) => {
+        let filters;
+        try {
+            filters = parseRange(req.query, now());
+        } catch (error) {
+            return res.status(400).json({ error: error.message });
+        }
+        try {
+            const [rows] = await pool.execute(
+                `SELECT MOD(FLOOR(\`ActionTimestamp\` / 86400000) + 3, 7) AS weekday,
+                        MOD(FLOOR(\`ActionTimestamp\` / 3600000), 24) AS hour,
+                        COUNT(*) AS sent
+                 FROM \`MessageActivities\`
+                 WHERE \`ActionType\` IN ('message', 'queue-message')
+                   AND \`ActionTimestamp\` >= ? AND \`ActionTimestamp\` < ?
+                 GROUP BY weekday, hour ORDER BY weekday, hour`,
+                [Date.parse(filters.start), Date.parse(filters.endExclusive)]
+            );
+            const counts = new Map(rows.map((row) => [`${row.weekday}:${row.hour}`, Number(row.sent)]));
+            const cells = Array.from({ length: 7 * 24 }, (_, index) => {
+                const weekday = Math.floor(index / 24);
+                const hour = index % 24;
+                return { weekday, hour, sent: counts.get(`${weekday}:${hour}`) || 0 };
+            });
+            return res.json({ filters, timezone: 'UTC', cells });
+        } catch (error) {
+            console.error('[ANALYTICS] Message heatmap query failed:', error.message);
+            return res.status(503).json({ error: 'Message heatmap unavailable' });
+        }
+    });
+
     router.get('/breakdowns', async (req, res) => {
         let filters;
         try {
@@ -151,6 +186,56 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                         COALESCE(SUM(CASE WHEN \`ActivityDate\` >= ? AND \`ActivityDate\` < ? THEN \`WindowsLogins\` ELSE 0 END), 0) AS windowsLogins
                       FROM \`AnalyticsUserActivity\``,
                 params: [start.slice(0, 10), end.slice(0, 10), start.slice(0, 10), end.slice(0, 10)]
+            },
+            platforms: {
+                sql: `SELECT COUNT(DISTINCT \`UserId\`) AS reportingUsers,
+                        COUNT(DISTINCT CASE WHEN \`Platform\` = 'android' THEN \`UserId\` END) AS android,
+                        COUNT(DISTINCT CASE WHEN \`Platform\` = 'ios' THEN \`UserId\` END) AS ios,
+                        COUNT(DISTINCT CASE WHEN \`Platform\` = 'web' THEN \`UserId\` END) AS web,
+                        COUNT(DISTINCT CASE WHEN \`Platform\` = 'windows' THEN \`UserId\` END) AS windows,
+                        COUNT(DISTINCT CASE WHEN \`Platform\` = 'macos' THEN \`UserId\` END) AS macos,
+                        COUNT(DISTINCT CASE WHEN \`Platform\` = 'linux' THEN \`UserId\` END) AS linux,
+                        COUNT(DISTINCT CASE WHEN \`Platform\` = 'fuchsia' THEN \`UserId\` END) AS fuchsia
+                      FROM \`AnalyticsClientActivity\`
+                      WHERE \`ActivityDate\` >= ? AND \`ActivityDate\` < ?`,
+                params: [start.slice(0, 10), end.slice(0, 10)]
+            },
+            versions: {
+                sql: `SELECT \`AppVersion\` AS groupKey, COUNT(DISTINCT \`UserId\`) AS groupCount
+                      FROM \`AnalyticsClientActivity\`
+                      WHERE \`ActivityDate\` >= ? AND \`ActivityDate\` < ? AND \`AppVersion\` <> ''
+                      GROUP BY \`AppVersion\` ORDER BY groupCount DESC, groupKey LIMIT 100`,
+                params: [start.slice(0, 10), end.slice(0, 10)],
+                grouped: true
+            },
+            scanner: {
+                sql: `SELECT COALESCE(SUM(\`EventType\` = 'barcode'), 0) AS barcode,
+                        COALESCE(SUM(\`EventType\` = 'ocr'), 0) AS ocr
+                      FROM \`AnalyticsClientEvents\` WHERE \`CreatedAt\` >= ? AND \`CreatedAt\` < ?`,
+                params: [start, end]
+            },
+            pushClientEvents: {
+                sql: `SELECT COALESCE(SUM(\`EventType\` = 'pushOpen'), 0) AS pushOpen,
+                        COALESCE(SUM(\`EventType\` = 'pushForegroundReceived'), 0) AS pushForegroundReceived
+                      FROM \`AnalyticsClientEvents\` WHERE \`CreatedAt\` >= ? AND \`CreatedAt\` < ?`,
+                params: [start, end]
+            },
+            clientOutbox: {
+                sql: `SELECT COUNT(CASE WHEN \`UpdatedAt\` >= UTC_TIMESTAMP() - INTERVAL 10 MINUTE THEN 1 END) AS reportingDevices,
+                        COUNT(CASE WHEN \`UpdatedAt\` < UTC_TIMESTAMP() - INTERVAL 10 MINUTE THEN 1 END) AS staleDevices,
+                        COALESCE(SUM(CASE WHEN \`UpdatedAt\` >= UTC_TIMESTAMP() - INTERVAL 10 MINUTE THEN \`PendingCount\` ELSE 0 END), 0) AS outboxPending,
+                        COALESCE(SUM(CASE WHEN \`UpdatedAt\` >= UTC_TIMESTAMP() - INTERVAL 10 MINUTE THEN \`RetryCount\` ELSE 0 END), 0) AS outboxRetrying
+                      FROM \`AnalyticsClientOutbox\` WHERE \`UpdatedAt\` >= UTC_TIMESTAMP() - INTERVAL 30 DAY`,
+                params: []
+            },
+            pushAttempts: {
+                sql: `SELECT COALESCE(SUM(CASE WHEN \`Channel\` = 'fcm' THEN \`Accepted\` ELSE 0 END), 0) AS fcmAccepted,
+                        COALESCE(SUM(CASE WHEN \`Channel\` = 'fcm' THEN \`Failed\` ELSE 0 END), 0) AS fcmFailed,
+                        COALESCE(SUM(CASE WHEN \`Channel\` = 'fcm' THEN \`Pruned\` ELSE 0 END), 0) AS fcmPruned,
+                        COALESCE(SUM(CASE WHEN \`Channel\` = 'webpush' THEN \`Accepted\` ELSE 0 END), 0) AS webPushAccepted,
+                        COALESCE(SUM(CASE WHEN \`Channel\` = 'webpush' THEN \`Failed\` ELSE 0 END), 0) AS webPushFailed
+                      FROM \`AnalyticsPushAttempts\` WHERE \`HourUtc\` >= ? AND \`HourUtc\` < ?`,
+                params: [start, end]
             },
             messages: {
                 sql: `SELECT COUNT(*) AS sent,
@@ -173,6 +258,14 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                       WHERE t.\`created_at\` >= ? AND t.\`created_at\` < ?`,
                 params: [start, end]
             },
+            helpdeskDepartments: {
+                sql: `SELECT COALESCE(NULLIF(TRIM(\`department\`), ''), '(unspecified)') AS groupKey,
+                        COUNT(*) AS groupCount
+                      FROM \`helpdesk_tickets\` WHERE \`created_at\` >= ? AND \`created_at\` < ?
+                      GROUP BY groupKey ORDER BY groupCount DESC, groupKey LIMIT 100`,
+                params: [start, end],
+                grouped: true
+            },
             passwordReset: {
                 sql: `SELECT COUNT(*) AS requested,
                         COALESCE(SUM(\`birth_year_verified\` = 1), 0) AS birthYearVerified,
@@ -180,9 +273,23 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                         COALESCE(SUM(\`new_password_encrypted\` IS NOT NULL AND \`new_password_encrypted\` <> ''), 0) AS encrypted,
                         COALESCE(SUM(\`windows_update_status\` = 'SUCCESS'), 0) AS adSuccess,
                         COALESCE(SUM(\`windows_update_status\` = 'FAILED'), 0) AS adFailed,
-                        COALESCE(SUM(\`status\` = 'EXPIRED'), 0) AS expired
+                        COALESCE(SUM(\`status\` = 'EXPIRED'), 0) AS expired,
+                        COUNT(CASE WHEN \`windows_update_status\` = 'SUCCESS'
+                            AND \`windows_update_attempted_at\` >= \`created_at\` THEN 1 END) AS adLatencySamples,
+                        ROUND(AVG(CASE WHEN \`windows_update_status\` = 'SUCCESS'
+                            AND \`windows_update_attempted_at\` >= \`created_at\`
+                            THEN TIMESTAMPDIFF(SECOND, \`created_at\`, \`windows_update_attempted_at\`) END)) AS avgAdLatencySeconds
                       FROM \`password_reset_requests\` WHERE \`created_at\` >= ? AND \`created_at\` < ?`,
                 params: [start, end]
+            },
+            resetErrors: {
+                sql: `SELECT COALESCE(NULLIF(TRIM(\`error_code\`), ''), '(unspecified)') AS groupKey,
+                        COUNT(*) AS groupCount
+                      FROM \`password_reset_requests\`
+                      WHERE \`windows_update_status\` = 'FAILED' AND \`created_at\` >= ? AND \`created_at\` < ?
+                      GROUP BY groupKey ORDER BY groupCount DESC, groupKey LIMIT 100`,
+                params: [start, end],
+                grouped: true
             },
             shuttle: {
                 sql: `SELECT COUNT(*) AS bookings,
@@ -197,9 +304,12 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
         const sections = await Promise.all(Object.entries(queries).map(async ([name, query]) => {
             try {
                 const [rows] = await pool.execute(query.sql, query.params);
-                return [name, { available: true, counts: Object.fromEntries(
-                    Object.entries(rows[0]).map(([key, value]) => [key, Number(value)])
-                ) }];
+                const counts = query.grouped
+                    ? Object.fromEntries(rows.map((row) => [row.groupKey, Number(row.groupCount)]))
+                    : Object.fromEntries(Object.entries(rows[0])
+                        .filter(([, value]) => value !== null && value !== undefined)
+                        .map(([key, value]) => [key, Number(value)]));
+                return [name, { available: true, counts }];
             } catch (error) {
                 console.error(`[ANALYTICS] ${name} query failed:`, error.message);
                 return [name, { available: false }];

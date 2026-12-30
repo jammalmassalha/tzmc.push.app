@@ -5934,6 +5934,16 @@ app.use(['/api/admin/dashboard', '/notify/api/admin/dashboard'], createAnalytics
     })
 }));
 
+const { createAnalyticsClientEventsRouter } = require('./backend/routes/analytics-client-events.routes');
+app.use(['/api/analytics/client-events', '/notify/api/analytics/client-events'], createAnalyticsClientEventsRouter({
+    pool: mysqlLogsService.pool
+}));
+
+const { createAnalyticsClientOutboxRouter } = require('./backend/routes/analytics-client-outbox.routes');
+app.use(['/api/analytics/client-outbox', '/notify/api/analytics/client-outbox'], createAnalyticsClientOutboxRouter({
+    pool: mysqlLogsService.pool
+}));
+
 app.use(restrictedAccess.gate);
 
 const io = new SocketIOServer(httpServer, {
@@ -6849,6 +6859,13 @@ const flutterPushService = createFlutterPushService({
     unreadCounts,
     getGroupNameById
 });
+const { createAnalyticsPushRecorder } = require('./backend/services/analytics-push');
+const analyticsPushRecorder = createAnalyticsPushRecorder({ pool: mysqlLogsService.pool });
+function recordPushAnalytics(channel, counts) {
+    analyticsPushRecorder.record(channel, counts).catch((error) => {
+        console.error('[ANALYTICS] Push reporting failed:', error.message);
+    });
+}
 flutterPushService.loadFromDisk().catch((err) =>
     console.warn('[FLUTTER-FCM] Initial load failed:', err && err.message ? err.message : err)
 );
@@ -6889,7 +6906,13 @@ async function sendPushNotificationToUser(targetUser, message, senderuser, optio
     try {
         const fanOut = flutterPushService.dispatchToUsers(targetUser, message, senderuser, options);
         if (fanOut && typeof fanOut.then === 'function') {
-            fanOut.catch((err) => console.warn(
+            fanOut.then((result) => {
+                if (!result.error) {
+                    recordPushAnalytics('fcm', {
+                        accepted: result.delivered, failed: result.failed, pruned: result.pruned
+                    });
+                }
+            }).catch((err) => console.warn(
                 '[FLUTTER-FCM] Fan-out rejected:',
                 err && err.message ? err.message : err
             ));
@@ -6900,7 +6923,9 @@ async function sendPushNotificationToUser(targetUser, message, senderuser, optio
             err && err.message ? err.message : err
         );
     }
-    return notificationService.sendPushNotificationToUser(targetUser, message, senderuser, options);
+    const result = await notificationService.sendPushNotificationToUser(targetUser, message, senderuser, options);
+    recordPushAnalytics('webpush', { accepted: result.success, failed: result.failed });
+    return result;
 }
 // --- ROUTES ---
 

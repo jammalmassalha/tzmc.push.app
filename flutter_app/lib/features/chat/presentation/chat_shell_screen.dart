@@ -20,6 +20,7 @@ import '../../../core/navigation/root_navigator.dart';
 import '../../../core/realtime/realtime_transport_service.dart';
 import '../../../core/services/accessibility_service.dart';
 import '../../../core/services/chat_store_service.dart';
+import '../../../core/services/outbox_telemetry.dart';
 import '../../../core/services/push_notification_service.dart';
 import '../../auth/presentation/auth_state.dart';
 import '../../analytics_dashboard/data/dashboard_data.dart';
@@ -163,6 +164,11 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
       ref
           .read(authStateProvider.notifier)
           .updateUserRestrictedStatus(isRestricted, canViewAnalytics: session.canViewAnalytics ?? false);
+      try {
+        unawaited(ref.read(outboxTelemetryProvider).report());
+      } catch (error) {
+        debugPrint('[ANALYTICS] Outbox report could not start: $error');
+      }
     } catch (_) {
       // Offline / transient failure — the next tick retries.
     }

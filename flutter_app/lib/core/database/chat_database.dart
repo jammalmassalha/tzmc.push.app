@@ -675,6 +675,17 @@ class ChatDatabase extends _$ChatDatabase {
     return query.get();
   }
 
+  Future<({int pending, int retrying})> getOutboxCounts() async {
+    final row = await customSelect(
+      'SELECT COUNT(*) AS pending, COALESCE(SUM(CASE WHEN retry_count > 0 THEN 1 ELSE 0 END), 0) AS retrying FROM outbox_items',
+      readsFrom: {outboxItems},
+    ).getSingle();
+    return (
+      pending: row.read<int>('pending'),
+      retrying: row.read<int>('retrying'),
+    );
+  }
+
   Future<List<OutboxItemsData>> getDueOutboxItems({
     required int now,
     int limit = 20,

@@ -18,11 +18,54 @@ class RegistrationPoint {
   const RegistrationPoint(this.day, this.count);
 }
 
+class MessageHeatmapCell {
+  final int weekday;
+  final int hour;
+  final int sent;
+
+  const MessageHeatmapCell(this.weekday, this.hour, this.sent);
+}
+
+final dashboardHeatmapProvider = FutureProvider.autoDispose
+    .family<List<MessageHeatmapCell>, DashboardFilter>((ref, filter) async {
+      if (!ref.watch(analyticsAccessProvider)) throw StateError('Forbidden');
+      final response = await ref
+          .watch(httpClientProvider)
+          .get<Map<String, dynamic>>(
+            '/api/admin/dashboard/message-heatmap',
+            queryParameters: {
+              'range': filter.range,
+              if (filter.start != null) 'start': filter.start,
+              if (filter.end != null) 'end': filter.end,
+            },
+          );
+      if (!response.isSuccessful || response.data == null) {
+        throw StateError(
+          'Message heatmap unavailable (${response.statusCode})',
+        );
+      }
+      final rows = response.data!['cells'] as List<dynamic>;
+      if (response.data!['timezone'] != 'UTC' || rows.length != 168) {
+        throw StateError('Invalid message heatmap');
+      }
+      return List.generate(rows.length, (index) {
+        final row = rows[index] as Map<String, dynamic>;
+        final weekday = (row['weekday'] as num).toInt();
+        final hour = (row['hour'] as num).toInt();
+        final sent = (row['sent'] as num).toInt();
+        if (weekday != index ~/ 24 || hour != index % 24 || sent < 0) {
+          throw StateError('Invalid message heatmap cell');
+        }
+        return MessageHeatmapCell(weekday, hour, sent);
+      }, growable: false);
+    });
+
 class DashboardData {
   final int total;
   final int approved;
   final int statusZero;
   final int registered;
+  final int previousRegistered;
   final List<RegistrationPoint> registration;
   final Map<String, Map<String, int>?> sections;
 
@@ -31,6 +74,7 @@ class DashboardData {
     required this.approved,
     required this.statusZero,
     required this.registered,
+    required this.previousRegistered,
     required this.registration,
     this.sections = const {},
   });
@@ -74,6 +118,7 @@ final dashboardDataProvider = FutureProvider.autoDispose
         approved: (users['approved'] as num).toInt(),
         statusZero: (users['statusZero'] as num).toInt(),
         registered: (users['registered'] as num).toInt(),
+        previousRegistered: (users['previousRegistered'] as num).toInt(),
         registration: points
             .map((raw) {
               final point = raw as Map<String, dynamic>;

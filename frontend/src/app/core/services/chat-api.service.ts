@@ -230,7 +230,7 @@ export class ChatApiService {
 
   async getSessionUser(): Promise<string | null> {
     this.analyticsAccess.set(false);
-    const response = await this.fetchWithRetry(`${this.notifyBaseUrl}/auth/session`, {}, { retries: 1, timeoutMs: 8000 });
+    const response = await this.fetchWithRetry(`${this.notifyBaseUrl}/auth/session?clientPlatform=web`, {}, { retries: 1, timeoutMs: 8000 });
     if (!response.ok) {
       this.csrfToken = null;
       return null;
