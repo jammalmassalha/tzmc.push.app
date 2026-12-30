@@ -2541,6 +2541,9 @@ class MysqlLogsService {
             }
             const isRestricted = status === '0' && (exceptionStatus === '' || exceptionStatus === '0');
             if (isRestricted) {
+                if ((await this.findRestrictedUsers([normalized])).size === 0) {
+                    return { status: 'success', fullName, isActive: true };
+                }
                 return { status: 'success', fullName, isActive: true, isRestricted: true };
             }
             return { status: 'error', message: 'User inactive', isActive: false };
@@ -2736,7 +2739,8 @@ class MysqlLogsService {
                 const status = String(userRow.Staus || '').trim();
                 const exceptionStatus = String(userRow.ExeptionStatus || '').trim();
                 // If restricted user (status = 0 and exceptionStatus != 1), show all active secretaries
-                const isRestricted = status === '0' && (exceptionStatus === '' || exceptionStatus === '0');
+                const isRestricted = status === '0' && (exceptionStatus === '' || exceptionStatus === '0')
+                    && (await this.findRestrictedUsers([normalized])).size > 0;
                 if (isRestricted) {
                     const activeSecs = await this.listActiveSecretaries();
                     if (activeSecs && activeSecs.length > 0) {
@@ -2750,7 +2754,8 @@ class MysqlLogsService {
                     }
                     return []; // No secretary available
                 }
-                if (status !== '1' && exceptionStatus !== '1') {
+                const isUnrestrictedSecretary = status === '0' && (exceptionStatus === '' || exceptionStatus === '0');
+                if (status !== '1' && exceptionStatus !== '1' && !isUnrestrictedSecretary) {
                     return [];
                 }
             }
@@ -2881,6 +2886,30 @@ class MysqlLogsService {
             console.error('[MYSQL] listActiveSecretaries error:', err);
             return [];
         }
+    }
+    /**
+     * Returns the subset of `users` limited to secretary chat: directory status 0,
+     * no exception, and not an active secretary. Throws on database errors so that
+     * access checks fail closed.
+     */
+    async findRestrictedUsers(users) {
+        const candidates = Array.from(new Set(users.map((u) => toTrimmedString(u)).filter(Boolean)));
+        if (!candidates.length)
+            return new Set();
+        await this.ensureSubscribeTable();
+        const [rows] = await this.pool.query('SELECT `User`, `Staus`, `ExeptionStatus` FROM `Subscribe` WHERE `User` IN (?)', [candidates]);
+        const restricted = new Set((rows || [])
+            .filter((row) => {
+            const exceptionStatus = toTrimmedString(row.ExeptionStatus);
+            return toTrimmedString(row.Staus) === '0' && (exceptionStatus === '' || exceptionStatus === '0');
+        })
+            .map((row) => toTrimmedString(row.User).toLowerCase()));
+        if (!restricted.size)
+            return new Set();
+        await this.ensureSecretariesTable();
+        const [secretaries] = await this.pool.query('SELECT `PhoneNumber` FROM `Secretaries` WHERE `Status` = 1');
+        const secretaryPhones = new Set((secretaries || []).map((row) => normalizePhone(row.PhoneNumber)));
+        return new Set(candidates.filter((user) => restricted.has(user.toLowerCase()) && !secretaryPhones.has(normalizePhone(user))));
     }
     async getSecretaryByDepartment(departName) {
         await this.ensureSecretariesTable();

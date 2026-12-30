@@ -23,6 +23,7 @@ const { Worker } = require('node:worker_threads');
 const { createAuthorizedUserMiddleware } = require('./backend/middleware/authorized-user.middleware');
 const { ensureSubscriberInMysql, saveLoginRegistration } = require('./backend/services/subscribe-registration');
 const { syncLoginDirectory } = require('./backend/services/login-directory-sync');
+const { createRestrictedAccess } = require('./backend/services/restricted-access');
 const { disableUsernameReset } = require('./backend/middleware/disabled-username-reset');
 const { parseTrustedInternalIps, createTrustedOrAuthorizedMiddleware, internalTokenAuthorized } = require('./backend/utils/trusted-internal-ip');
 const { resolveAuthorizedUser: resolveSessionAuthorizedUser } = require('./backend/utils/authorized-user-resolution');
@@ -77,6 +78,7 @@ const fetch = (...args) => {
 
 const sheetIntegrationService = createSheetIntegrationServiceFromEnv(process.env);
 const mysqlLogsService = createMysqlLogsServiceFromEnv(process.env);
+const restrictedAccess = createRestrictedAccess({ mysqlLogsService });
 const webhookRegistryService = createWebhookRegistryFromEnv(process.env);
 const GOOGLE_SHEET_URL = sheetIntegrationService.googleSheetUrl;
 
@@ -876,7 +878,10 @@ async function ensureRedisQueuePubSubBridge() {
 
 // Helper: Add message to queue (NORMALIZED TO LOWERCASE)
 async function addToQueue(targetUser, messageObj) {
-    const recipients = Array.isArray(targetUser) ? targetUser : [targetUser];
+    const recipients = await restrictedAccess.filterDeliverable(
+        targetUser,
+        messageObj && (messageObj.sender || messageObj.reactor)
+    );
     const queueWriteTasks = [];
     const deliveries = [];
 
@@ -2443,7 +2448,7 @@ function resolveTypingRecipients(payload = {}, senderUser = '') {
         .filter((userKey) => userKey && userKey !== sender);
 }
 
-function emitTypingSignalToRecipients(payload = {}, senderUser = '') {
+async function emitTypingSignalToRecipients(payload = {}, senderUser = '') {
     const sender = normalizeUserKey(senderUser);
     if (!sender) {
         throw createHttpError(400, 'Missing sender');
@@ -2451,7 +2456,10 @@ function emitTypingSignalToRecipients(payload = {}, senderUser = '') {
     const isTyping = parseBooleanInput(payload.isTyping, true);
     const groupId = String(payload.groupId || '').trim();
     const groupName = String(payload.groupName || '').trim();
-    const recipients = resolveTypingRecipients(payload, sender);
+    const recipients = await restrictedAccess.filterDeliverable(
+        resolveTypingRecipients(payload, sender),
+        sender
+    );
     if (!recipients.length) {
         return { status: 'success', deliveredTo: 0 };
     }
@@ -2603,44 +2611,13 @@ async function processReplyPayload(rawPayload = {}, resolvedUser = '') {
     }
 
     // ─── Restricted User / Secretary Chat Interception ───
-    let isRestricted = false;
-    let secretary = null;
-    try {
-        const [subRows] = await mysqlLogsService.pool.query(
-            'SELECT `Staus`, `ExeptionStatus`, `ExeptionName` FROM `Subscribe` WHERE `User` = ?',
-            [user]
-        );
-        if (subRows && subRows.length > 0) {
-            const status = String(subRows[0].Staus || '').trim();
-            const exceptionStatus = String(subRows[0].ExeptionStatus || '').trim();
-            const isUserRestricted = status === '0' && (exceptionStatus === '' || exceptionStatus === '0');
-            if (isUserRestricted) {
-                isRestricted = true;
-                const userDept = String(subRows[0].ExeptionName || '').trim();
-                if (userDept) {
-                    secretary = await mysqlLogsService.getSecretaryByDepartment(userDept);
-                }
-                if (!secretary) {
-                    const activeSecs = await mysqlLogsService.listActiveSecretaries();
-                    if (activeSecs && activeSecs.length > 0) {
-                        secretary = activeSecs[0];
-                    }
-                }
-            }
-        }
-    } catch (err) {
-        console.error('[SECRETARY CHAT] Error querying restricted status:', err);
-    }
+    const secretary = await restrictedAccess.resolveReplySecretary(user, {
+        originalSender,
+        membersToNotify,
+        groupId
+    });
 
-    if (isRestricted) {
-        if (!secretary) {
-            console.error(`[SECRETARY CHAT] Restricted user ${user} has no secretary configured!`);
-            throw createHttpError(403, 'No secretary configured for your department.');
-        }
-
-        // Force originalSender / targetToNotify to be the secretary
-        rawPayload.originalSender = secretary.PhoneNumber;
-
+    if (secretary) {
         // Check bot session
         try {
             let botSession = await mysqlLogsService.getBotSession(user);
@@ -2771,6 +2748,7 @@ async function processReplyPayload(rawPayload = {}, resolvedUser = '') {
             }
         } catch (botErr) {
             console.error('[SECRETARY CHAT] Error in bot state machine:', botErr);
+            throw botErr;
         }
     }
 
@@ -2833,6 +2811,11 @@ async function processReplyPayload(rawPayload = {}, resolvedUser = '') {
         targetToNotify = parseUsernamesInput(fallbackGroupMembers)
             .filter((memberKey) => memberKey && memberKey !== senderUserKey);
     }
+    const deliverableRecipients = await restrictedAccess.filterDeliverable(targetToNotify, senderUserKey);
+    if (!groupId && targetToNotify.length && !deliverableRecipients.length) {
+        throw createHttpError(403, 'This user can only receive messages from a secretary');
+    }
+    targetToNotify = deliverableRecipients;
     if (Array.isArray(targetToNotify) && targetToNotify.length === 0) {
         return { status: 'success', details: { success: 0, failed: 0 } };
     }
@@ -5940,6 +5923,8 @@ app.use((req, res, next) => {
     return next();
 });
 
+app.use(restrictedAccess.gate);
+
 const io = new SocketIOServer(httpServer, {
     path: '/notify/socket.io',
     transports: ['websocket', 'polling'],
@@ -6025,6 +6010,7 @@ io.on('connection', (socket) => {
     socket.on('chat:reaction', async (payload = {}, ack) => {
         const reactionAck = typeof ack === 'function' ? ack : () => undefined;
         try {
+            await restrictedAccess.assertInteraction(socketUser, 'reaction', payload || {});
             const result = await processReactionPayload(payload || {}, socketUser);
             reactionAck(result);
         } catch (error) {
@@ -6035,10 +6021,11 @@ io.on('connection', (socket) => {
         }
     });
 
-    socket.on('chat:typing', (payload = {}, ack) => {
+    socket.on('chat:typing', async (payload = {}, ack) => {
         const typingAck = typeof ack === 'function' ? ack : () => undefined;
         try {
-            const result = emitTypingSignalToRecipients(payload || {}, socketUser);
+            await restrictedAccess.assertInteraction(socketUser, 'typing', payload || {});
+            const result = await emitTypingSignalToRecipients(payload || {}, socketUser);
             typingAck(result);
         } catch (error) {
             typingAck({
@@ -6051,6 +6038,7 @@ io.on('connection', (socket) => {
                 const messageId = String(payload.server_msg_id || payload.message_id || '').trim();
                 if (!messageId) return replyAck({ status: 'error', error: 'Missing server_msg_id' });
                 try {
+                    await restrictedAccess.assertInteraction(socketUser, 'delivered', payload);
                     if (typeof mysqlLogsService.markMessageDelivered === 'function') {
                         await mysqlLogsService.markMessageDelivered(messageId);
                     }
@@ -6075,6 +6063,7 @@ io.on('connection', (socket) => {
                     : [String(payload.server_msg_id || payload.message_id || '').trim()].filter(Boolean);
                 if (!messageIds.length) return replyAck({ status: 'error', error: 'Missing message ids' });
                 try {
+                    await restrictedAccess.assertInteraction(socketUser, 'read', payload);
                     if (typeof mysqlLogsService.markMessagesRead === 'function') {
                         await mysqlLogsService.markMessagesRead(messageIds);
                     }
@@ -6857,6 +6846,8 @@ registerFlutterPushRoutes(app, {
 });
 
 async function sendPushNotificationToUser(targetUser, message, senderuser, options) {
+    targetUser = await restrictedAccess.filterDeliverable(targetUser, senderuser);
+    if (!targetUser.length) return { success: 0, failed: 0 };
     // Safety net: never show a raw phone number as the title when the sender
     // has a name in Subscribe (FullName, then ExeptionName, cleaned).
     try {
@@ -8475,9 +8466,9 @@ app.post(
         candidateKeys: ['user'],
         onError: (_req, res, resolution) => res.status(resolution.status).json({ error: resolution.error })
     }),
-    (req, res) => {
+    async (req, res) => {
         try {
-            const result = emitTypingSignalToRecipients(req.body || {}, req.resolvedUser);
+            const result = await emitTypingSignalToRecipients(req.body || {}, req.resolvedUser);
             return res.json(result);
         } catch (error) {
             const statusCode = Number(error && error.status) || 500;

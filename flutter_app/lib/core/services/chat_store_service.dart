@@ -459,6 +459,9 @@ class ChatStoreNotifier extends Notifier<ChatState> {
     _transport = ref.watch(realtimeTransportServiceProvider);
     
     _subscribeToTransport();
+    ref.listen<bool>(isUserRestrictedProvider, (_, isRestricted) {
+      unawaited(_applyRestriction(isRestricted));
+    });
     
     // Clean up subscriptions when the notifier is disposed
     ref.onDispose(() {
@@ -606,8 +609,41 @@ class ChatStoreNotifier extends Notifier<ChatState> {
   }
 
   void _handleStatusChange(bool isRestricted) {
+    // The store reacts through its isUserRestrictedProvider listener.
     ref.read(authStateProvider.notifier).updateUserRestrictedStatus(isRestricted);
+  }
+
+  /// Drops everything loaded under the previous approval status and reloads
+  /// from the server, which only returns what the new status may see.
+  Future<void> _applyRestriction(bool isRestricted) async {
+    if (_currentUser == null ||
+        state.isRestricted == isRestricted ||
+        ref.read(authStateProvider) is! AuthAuthenticated) {
+      return;
+    }
     state = state.copyWith(isRestricted: isRestricted);
+    try {
+      // Let an older sync finish first so it cannot re-add purged data.
+      await _initialSyncFuture;
+    } catch (_) {}
+    if (_currentUser == null) return;
+
+    _pendingPushPayloads.clear();
+    _syncCursorMs = 0;
+    _pendingSyncFloorMs = null;
+    state = state.copyWith(
+      contacts: const {},
+      groups: const {},
+      messagesByChat: const {},
+      unreadByChat: const {},
+    );
+    try {
+      await _db.clearAll();
+      if (kIsWeb) await WebChatStorage.clear(_currentUser!);
+    } catch (e) {
+      debugPrint('[ChatStore] Failed to purge local data: $e');
+    }
+    await syncOnLaunch();
   }
 
   // ---------------------------------------------------------------------------
@@ -695,7 +731,7 @@ class ChatStoreNotifier extends Notifier<ChatState> {
         contacts: const {},
         groups: const {},
         messagesByChat: const {},
-        unreadByChat: restoredUnread,
+        unreadByChat: isRestricted ? const {} : restoredUnread,
         deletedChats: deletedChats,
         isLoading: false,
         isInitialized: true,
@@ -788,14 +824,16 @@ class ChatStoreNotifier extends Notifier<ChatState> {
   /// The chat list must never hide valid offline messages merely because the
   /// database stream and the network/store initialization completed out of order.
   void restoreLocalMessages(List<ChatMessage> messages) {
-    if (messages.isEmpty || state.messagesByChat.isNotEmpty) return;
+    if (state.isRestricted || messages.isEmpty || state.messagesByChat.isNotEmpty) return;
     _applyMessagesBatch(messages);
   }
 
   /// Restore the complete persisted snapshot when the chat shell renders
   /// before its normal startup initializer reaches the database phase.
   Future<void> restoreLocalCache() async {
+    // The local cache may hold data from before the account was restricted.
     if (_currentUser == null ||
+        state.isRestricted ||
         _localCacheRestoreInFlight ||
         state.messagesByChat.isNotEmpty ||
         state.contacts.isNotEmpty ||
@@ -984,8 +1022,10 @@ class ChatStoreNotifier extends Notifier<ChatState> {
       //     (e.g. sender = 'אקרדיטציה').
       //     Mirrors Angular's loadCommunityGroupConfigs() + the reactive
       //     dovrutGroupSyncEffect that calls syncHardcodedCommunityGroups().
-      await _loadCommunityGroupConfigs();
-      _syncCommunityGroups();
+      if (!state.isRestricted) {
+        await _loadCommunityGroupConfigs();
+        _syncCommunityGroups();
+      }
 
       // 3. Pull missed messages (gap analysis).
       //

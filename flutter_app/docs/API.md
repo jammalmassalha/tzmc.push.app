@@ -127,6 +127,20 @@ Content-Type: application/json
 }
 ```
 
+#### Restricted accounts (not in the employee directory)
+
+An account with `Staus=0` and `ExeptionStatus` blank or `0`, which is not an
+active secretary (`Secretaries.Status=1`), receives `"isRestricted": true` and
+may only exchange direct messages with active secretaries:
+
+- `/contacts` lists the active secretaries only; `/groups` is empty.
+- Message history is filtered to direct secretary conversations.
+- Replies, typing, reactions and receipts aimed at anyone else return `403`.
+- Other modules (helpdesk, shuttle, HR, password reset, edit/delete, group
+  management) return `403`.
+- Messages and pushes from non-secretaries are not delivered to the account.
+- If the access check cannot reach the database, the request returns `503`.
+
 #### Verify SMS Code
 
 Before sending the code, the server queries `USER_DETAILS_URL` and updates the

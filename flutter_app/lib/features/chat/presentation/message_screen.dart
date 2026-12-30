@@ -27,6 +27,7 @@ import '../../../core/utils/toast_utils.dart';
 import '../../../shared/theme/app_theme.dart';
 import '../../../shared/widgets/authenticated_image.dart';
 import '../../accreditation_agent/presentation/accreditation_agent_screen.dart';
+import '../../auth/presentation/auth_state.dart';
 import 'group_info_screen.dart';
 import 'message_composer.dart';
 
@@ -429,6 +430,12 @@ class _MessageScreenState extends ConsumerState<MessageScreen> {
           s.contacts,
         )));
     final state = ref.read(chatStoreProvider);
+    final isRestricted = ref.watch(isUserRestrictedProvider);
+    final canWrite =
+        !isRestricted ||
+        state.contacts.keys.any(
+          (key) => normalizeChatId(key) == normalizedChatId,
+        );
     final messagesAsync = ref.watch(chatMessagesStreamProvider(normalizedChatId));
     final cachedMessages =
         state.messagesByChat[normalizedChatId] ?? state.messagesByChat[widget.chatId] ?? const <ChatMessage>[];
@@ -663,7 +670,8 @@ class _MessageScreenState extends ConsumerState<MessageScreen> {
                           );
                         },
                       ),
-                    if (normalizedChatId == _accreditationChatId.toLowerCase())
+                    if (!isRestricted &&
+                        normalizedChatId == _accreditationChatId.toLowerCase())
                       IconButton(
                         icon: const Icon(Icons.auto_awesome_outlined),
                         tooltip: 'סוכן AI',
@@ -899,15 +907,17 @@ class _MessageScreenState extends ConsumerState<MessageScreen> {
                                       onReact: (emoji) =>
                                           _handleReaction(message, emoji),
                                       onEdit:
-                                          message.direction ==
-                                              MessageDirection.outgoing
+                                          !isRestricted &&
+                                              message.direction ==
+                                                  MessageDirection.outgoing
                                           ? () => setState(
                                               () => _editingMessage = message,
                                             )
                                           : null,
                                       onDelete:
-                                          message.direction ==
-                                              MessageDirection.outgoing
+                                          !isRestricted &&
+                                              message.direction ==
+                                                  MessageDirection.outgoing
                                           ? () => _handleDelete(message)
                                           : null,
                                       onCopy: () => _handleCopy(message),
@@ -1008,8 +1018,19 @@ class _MessageScreenState extends ConsumerState<MessageScreen> {
               if (!_searchActive)
                 _TypingIndicatorRow(chatId: normalizedChatId),
 
+              // Restricted accounts may only write to secretaries (their
+              // whole contact list); other chats can open from notifications.
+              if (!_searchActive && !canWrite)
+                const SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text('ניתן לשלוח הודעות למזכירות בלבד'),
+                  ),
+                ),
+
               // Message composer (hidden while searching)
-              if (!_searchActive)
+              if (!_searchActive && canWrite)
                 MessageComposer(
                   chatId: normalizedChatId,
                   isGroup: chatInfo.isGroup,

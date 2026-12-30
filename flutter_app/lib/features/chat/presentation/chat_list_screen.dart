@@ -204,7 +204,9 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
           ),
           const SizedBox(height: 24),
           Text(
-            'אין שיחות פעילות',
+            ref.watch(isUserRestrictedProvider)
+                ? 'אין כרגע מזכירות זמינה'
+                : 'אין שיחות פעילות',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
