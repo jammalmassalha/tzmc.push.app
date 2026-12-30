@@ -60,7 +60,7 @@ describe('analytics access', () => {
       const url = String(input);
       const body = url.includes('/failed-resets') ? { rows: [{ id: 7, error_code: '0x80070005' }] }
         : url.includes('/message-heatmap') ? { timezone: 'UTC', cells }
-        : url.includes('/summary') ? { users: { total: 3, approved: 2, statusZero: 1, registered: 1, previousRegistered: 3 } }
+        : url.includes('/summary') ? { users: { total: 3, approved: 2, statusZero: 1, registered: 1, previousRegistered: 3, registeredToday: 1, registeredLast7Days: 2, registeredLast30Days: 3 } }
         : url.includes('/timeseries') ? { registration: [] }
         : { sections: {
           passwordReset: { available: true, counts: {
@@ -88,6 +88,7 @@ describe('analytics access', () => {
     expect(fixture.nativeElement.querySelectorAll('.reset-stage').length).toBe(5);
     expect(fixture.nativeElement.querySelector('.message-chart').getAttribute('aria-label')).toContain('קריאות: 1');
     expect(fixture.nativeElement.textContent).toContain('-2 לעומת התקופה הקודמת');
+    expect(fixture.nativeElement.textContent).toContain('נרשמו היום (UTC)');
     fixture.componentInstance.detailKind.set('failed-resets');
     await fixture.componentInstance.loadDetail();
     fixture.detectChanges();

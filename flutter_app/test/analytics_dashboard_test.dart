@@ -101,6 +101,9 @@ void main() {
                 statusZero: 1,
                 registered: 1,
                 previousRegistered: 3,
+                registeredToday: 1,
+                registeredLast7Days: 2,
+                registeredLast30Days: 3,
                 registration: [RegistrationPoint('2026-12-30', 1)],
                 sections: {
                   'passwordReset': {
@@ -131,6 +134,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(loads, initialLoads + 1);
       expect(find.text('Total subscribers'), findsOneWidget);
+      expect(find.text('New today (UTC)'), findsOneWidget);
       expect(find.text('-2 vs previous period'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Message peak hours (UTC)'),

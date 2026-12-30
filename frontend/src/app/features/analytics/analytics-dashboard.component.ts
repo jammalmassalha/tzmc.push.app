@@ -11,7 +11,8 @@ import { ChatApiService } from '../../core/services/chat-api.service';
 import { RealtimeTransportService } from '../../core/services/realtime-transport.service';
 
 interface Summary {
-  users: { total: number; approved: number; statusZero: number; registered: number; previousRegistered: number };
+  users: { total: number; approved: number; statusZero: number; registered: number; previousRegistered: number;
+    registeredToday?: number; registeredLast7Days?: number; registeredLast30Days?: number };
 }
 interface Point { day: string; registered: number }
 interface HeatmapCell { weekday: number; hour: number; sent: number }
@@ -272,6 +273,7 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
     { key: 'platforms', label: 'פלטפורמות מדווחות (תיתכן חפיפה בין משתמשים)' },
     { key: 'versions', label: 'גרסאות אפליקציה מדווחות (תיתכן חפיפה בין משתמשים)' },
     { key: 'scanner', label: 'דיווחי סריקה (בחיבור בלבד)' },
+    { key: 'uploadScans', label: 'בדיקות העלאה (כולל תמונות ממוזערות)' },
     { key: 'clientOutbox', label: 'תור לקוח (דיווחים עד 10 דקות)' },
     { key: 'pushAttempts', label: 'ניסיונות דחיפה (התקבלו, לא בהכרח נמסרו)' },
     { key: 'pushClientEvents', label: 'דיווחי דחיפה מהלקוח (בחיבור בלבד)' },
@@ -279,6 +281,7 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
     { key: 'messageReadLatency', label: 'זמן קריאה להודעות עם אישור' },
     { key: 'messages', label: 'הודעות' },
     { key: 'helpdesk', label: 'מוקד תמיכה' },
+    { key: 'helpdeskSla', label: 'SLA מוקד (מדיניות מוגדרת)' },
     { key: 'helpdeskFirstNote', label: 'זמן עד להערה ראשונה מגורם אחר' },
     { key: 'helpdeskResolution', label: 'זמן עד לסטטוס סופי אחרון' },
     { key: 'helpdeskDepartments', label: 'קריאות לפי מחלקה (100 מובילות)' },
@@ -481,7 +484,10 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
       { label: 'סטטוס מאושר', value: users.approved, icon: 'verified_user' },
       { label: 'סטטוס 0 ללא חריג', value: users.statusZero, icon: 'person' },
       { label: 'נרשמו בתקופה', value: users.registered, icon: 'person_add',
-        delta: users.registered - users.previousRegistered }
+        delta: users.registered - users.previousRegistered },
+      ...(users.registeredToday === undefined ? [] : [{ label: 'נרשמו היום (UTC)', value: users.registeredToday, icon: 'today' }]),
+      ...(users.registeredLast7Days === undefined ? [] : [{ label: 'נרשמו ב־7 ימים (UTC)', value: users.registeredLast7Days, icon: 'date_range' }]),
+      ...(users.registeredLast30Days === undefined ? [] : [{ label: 'נרשמו ב־30 ימים (UTC)', value: users.registeredLast30Days, icon: 'calendar_month' }])
     ];
   }
 
@@ -531,6 +537,13 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
       firstNoteSamples: 'קריאות עם הערה מגורם אחר', firstNoteP50Seconds: 'הערה ראשונה מגורם אחר p50 (שניות)',
       firstNoteP90Seconds: 'הערה ראשונה מגורם אחר p90 (שניות)', resolutionSamples: 'קריאות סגורות עם היסטוריה',
       resolutionP50Seconds: 'מעבר אחרון לסיום p50 (שניות)', resolutionP90Seconds: 'מעבר אחרון לסיום p90 (שניות)',
+      scanPassed: 'בדיקות שעברו', scanRejected: 'בדיקות שנדחו', scanErrors: 'שגיאות בבדיקה',
+      scanKnownSizes: 'בדיקות עם גודל ידוע', scanBytes: 'בתים שנבדקו (גודל ידוע)',
+      scanPassPercent: 'שיעור הצלחה בבדיקות שהושלמו (%)', scanRejectedPercent: 'שיעור דחייה בבדיקות שהושלמו (%)',
+      openTickets: 'קריאות פתוחות בתקופה', atRisk: 'מתקרבות למועד שהוגדר', overdue: 'עברו את המועד שהוגדר',
+      slaTargetMinutes: 'יעד SLA (דקות)', slaRiskWindowMinutes: 'חלון סיכון (דקות)',
+      pendingPastExpiry: 'בקשות שלא הושלמו ותוקפן פג',
+      direct: 'רשומות ללא מזהה קבוצה',
       dau: 'פעילים יומיים', wau: 'פעילים שבועיים', mau: 'פעילים חודשיים', stickinessPercent: 'DAU / MAU (%, מעוגל)',
       reportingUsers: 'משתמשים שדיווחו פלטפורמה', android: 'Android', ios: 'iOS כולל iPad',
       web: 'דפדפן', windows: 'Windows', macos: 'macOS', linux: 'Linux', fuchsia: 'Fuchsia',

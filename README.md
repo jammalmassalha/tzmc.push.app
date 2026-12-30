@@ -142,7 +142,8 @@ Apply `backend/migrations/06-analytics-audit.sql` and
 `backend/migrations/11-analytics-client-outbox.sql`,
 `backend/migrations/12-analytics-push-attempts.sql`, and
 `backend/migrations/13-analytics-http-health.sql`, and
-`backend/migrations/14-analytics-worker-heartbeats.sql` before starting the server.
+`backend/migrations/14-analytics-worker-heartbeats.sql`, and
+`backend/migrations/15-analytics-upload-scans.sql` before starting the server.
 `backend/migrations/08-analytics-indexes.sql` adds query indexes; apply it
 during a maintenance window after the subscriber, message and helpdesk tables
 exist, since indexing large tables may take time.
@@ -225,6 +226,27 @@ channel. Resolution timing uses the latest recorded terminal transition for
 currently terminal tickets, using current department status definitions.
 Missing or failed history writes and later status-definition changes can make
 the samples incomplete.
+The registration cards for today, the last seven days and the last 30 days
+use UTC calendar days including today, regardless of the selected period.
+Message records without a group ID are not necessarily one-to-one messages:
+older or incomplete records may also be missing that identifier.
+Helpdesk SLA risk is unavailable unless both
+`ANALYTICS_HELPDESK_SLA_TARGET_MINUTES` and
+`ANALYTICS_HELPDESK_SLA_RISK_MINUTES` are configured as positive whole minutes,
+with the risk window no larger than the target. For open tickets created in the
+selected period, “at risk” means within that window before the target, and
+“overdue” means at or past the target. This is a global elapsed-time policy,
+not a department-specific or business-hours SLA.
+Upload inspection counts start after migration 15 and cover file-content
+validation through the main server upload paths, including thumbnails.
+Rejected files are deleted, not quarantined; preliminary type rejections are
+not counted. Percentages use completed inspections (passed plus rejected),
+excluding inspection errors. Byte totals include only reports with a known
+size. Data is buffered and can be lost on crashes, buffer exhaustion or failed
+writes, or duplicated after ambiguous retries.
+Password-reset pending-past-expiry counts are a snapshot of still-stored,
+incomplete requests; cleanup can delete expired rows, and this is not proof
+that a user abandoned the flow.
 The standalone FCM and WebSocket worker scripts report process heartbeats
 every 30 seconds; reports are considered fresh for 90 seconds. A heartbeat
 does not prove a worker is processing jobs. The dashboard lists at most 100

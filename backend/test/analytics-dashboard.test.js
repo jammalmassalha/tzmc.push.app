@@ -17,7 +17,7 @@ async function setup(t, options = {}) {
                 return [[{ Actor: '=1+1', IpAddress: '127.0.0.1', Route: '/summary', Filters: '{}', Allowed: 1, CreatedAt: '2026-12-30' }]];
             }
             if (sql.includes('GROUP BY day')) return [[{ day: '2026-12-29', registered: 4 }]];
-            if (sql.includes('Subscribe')) return [[{ total: 5, approved: 2, statusZero: 3, registered: 1, previousRegistered: 2 }]];
+            if (sql.includes('Subscribe')) return [[{ total: 5, approved: 2, statusZero: 3, registered: 1, previousRegistered: 2, registeredToday: 1, registeredLast7Days: 2, registeredLast30Days: 3 }]];
             if (sql.includes('FROM `AnalyticsUserActivity`') && sql.includes('WHERE `UserId`')) return [[{ ActivityDate: '2026-12-30', SmsLogins: 1, WindowsLogins: 0 }]];
             if (sql.includes('FROM `AnalyticsUserActivity`')) return [[options.noSamples
                 ? { dau: 0, wau: 0, mau: 0, smsLogins: 0, windowsLogins: 0 }
@@ -31,6 +31,9 @@ async function setup(t, options = {}) {
             }
             if (sql.includes('FROM `AnalyticsClientOutbox`')) return [[{ reportingDevices: 2, staleDevices: 1, outboxPending: 4, outboxRetrying: 2 }]];
             if (sql.includes('FROM `AnalyticsPushAttempts`')) return [[{ fcmAccepted: 4, fcmFailed: 2, fcmPruned: 1, webPushAccepted: 3, webPushFailed: 0 }]];
+            if (sql.includes('FROM `AnalyticsUploadScans`')) return [[options.noSamples
+                ? { scanPassed: 0, scanRejected: 0, scanErrors: 0, scanKnownSizes: 0, scanBytes: 0 }
+                : { scanPassed: 3, scanRejected: 1, scanErrors: 1, scanKnownSizes: 5, scanBytes: 100 }]];
             if (sql.includes('FROM `AnalyticsHttpLatency`')) return [[{ UpperBoundMs: 250, Requests: 10, RateLimited: 1, ServerErrors: 1 }]];
             if (sql.includes('FROM `AnalyticsHttpErrors`')) return [[{ CorrelationId: 'test-id', Method: 'GET', StatusCode: 503 }]];
             if (sql.includes('FROM `AnalyticsWorkerHeartbeats`')) return [[{ WorkerKind: 'fcm', ageSeconds: 30, fresh: 1 }]];
@@ -40,9 +43,10 @@ async function setup(t, options = {}) {
                     ? { readLatencySamples: 0, medianReadLatencyMs: null }
                     : { readLatencySamples: 4, medianReadLatencyMs: 1200 }]];
             }
-            if (sql.includes('MessageActivities')) return [[{ sent: 4, delivered: 3, read: 2, unread: 2, grouped: 1, attachments: 1 }]];
+            if (sql.includes('MessageActivities')) return [[{ sent: 4, delivered: 3, read: 2, unread: 2, grouped: 1, direct: 3, attachments: 1 }]];
             if (sql.includes('JOIN `helpdesk_notes`')) return [[{ firstNoteSamples: 4, firstNoteP50Seconds: 30, firstNoteP90Seconds: 90 }]];
             if (sql.includes('JOIN `helpdesk_status_history`')) return [[{ resolutionSamples: 2, resolutionP50Seconds: 60, resolutionP90Seconds: 120 }]];
+            if (sql.includes('AS atRisk')) return [[{ openTickets: 3, atRisk: 1, overdue: 1 }]];
             if (sql.includes('GROUP BY groupKey') && sql.includes('helpdesk_tickets')) return [[{ groupKey: 'IT', groupCount: 3 }]];
             if (sql.includes('helpdesk_tickets')) return [[{ tickets: 3, terminal: 1, open: 2 }]];
             if (sql.includes('password_reset_requests')) {
@@ -80,13 +84,13 @@ test('only allowlisted session identities can query and all attempts are audited
     for (const user of ['0546799693', '0505203520']) {
         const response = await request('/summary?range=7d', user);
         assert.equal(response.status, 200);
-        assert.deepEqual((await response.json()).users, { total: 5, approved: 2, statusZero: 3, registered: 1, previousRegistered: 2 });
+            assert.deepEqual((await response.json()).users, { total: 5, approved: 2, statusZero: 3, registered: 1, previousRegistered: 2, registeredToday: 1, registeredLast7Days: 2, registeredLast30Days: 3 });
     }
     assert.equal((await request('/summary', '0500000000')).status, 403);
     assert.equal((await request('/summary', null, { 'x-spoof-user': '0546799693' })).status, 401);
     assert.equal(calls.filter((call) => call.sql.includes('AnalyticsDashboardAudit')).length, 4);
     assert.equal(calls.filter((call) => call.sql.includes('FROM `Subscribe`')).length, 2);
-    assert.deepEqual(calls[1].params, ['2026-12-24 00:00:00', '2026-12-31 00:00:00', '2026-12-17 00:00:00', '2026-12-24 00:00:00']);
+    assert.deepEqual(calls[1].params, ['2026-12-24 00:00:00', '2026-12-31 00:00:00', '2026-12-17 00:00:00', '2026-12-24 00:00:00', '2026-12-30 00:00:00', '2026-12-31 00:00:00', '2026-12-24 00:00:00', '2026-12-31 00:00:00', '2026-12-01 00:00:00', '2026-12-31 00:00:00']);
 });
 
 test('analytics account access denies missing and unknown subscriber status', async () => {
@@ -127,7 +131,7 @@ test('registration comparison uses an immediately preceding equal UTC period', a
         ['custom&start=2026-12-01&end=2026-12-03', ['2026-12-01 00:00:00', '2026-12-04 00:00:00', '2026-11-28 00:00:00', '2026-12-01 00:00:00']]
     ]) {
         assert.equal((await request(`/summary?range=${range}`, '0546799693')).status, 200);
-        assert.deepEqual(calls.at(-1).params, expected);
+        assert.deepEqual(calls.at(-1).params.slice(0, 4), expected);
     }
 });
 
@@ -154,6 +158,10 @@ test('breakdowns distinguish missing telemetry from zero and use selected period
     assert.equal(body.sections.shuttle.counts.avgSyncLagSeconds, 5);
     assert.equal(body.sections.helpdeskFirstNote.counts.firstNoteP50Seconds, 30);
     assert.equal(body.sections.helpdeskResolution.counts.resolutionP90Seconds, 120);
+    assert.equal(body.sections.messages.counts.direct, 3);
+    assert.equal(body.sections.helpdeskSla.available, false);
+    assert.equal(body.sections.uploadScans.counts.scanPassPercent, 75);
+    assert.equal(body.sections.uploadScans.counts.scanRejectedPercent, 25);
     assert.equal(body.sections.pushAttempts.counts.fcmAccepted, 4);
     assert.equal(body.sections.pushAttempts.counts.fcmPruned, 1);
     assert.equal(body.sections.helpdesk.counts.open, 2);
@@ -163,6 +171,19 @@ test('breakdowns distinguish missing telemetry from zero and use selected period
     const message = calls.find((call) => call.sql.includes('MessageActivities'));
     assert.deepEqual(message.params, [Date.parse('2026-12-24T00:00:00Z'), Date.parse('2026-12-31T00:00:00Z')]);
     assert.deepEqual(calls.find((call) => call.sql.includes('AnalyticsClientActivity')).params, ['2026-12-24', '2026-12-31']);
+});
+
+test('configured helpdesk SLA uses explicit policy and selected cohort', async (t) => {
+    const { request, calls } = await setup(t, {
+        helpdeskSlaPolicy: { targetMinutes: 480, riskMinutes: 60 }
+    });
+    const response = await request('/breakdowns?range=today', '0546799693');
+    const { sections } = await response.json();
+    assert.deepEqual(sections.helpdeskSla.counts, {
+        openTickets: 3, atRisk: 1, overdue: 1, slaTargetMinutes: 480, slaRiskWindowMinutes: 60
+    });
+    assert.deepEqual(calls.find((call) => call.sql.includes('AS atRisk')).params,
+        [420, 480, 480, '2026-12-30 00:00:00', '2026-12-31 00:00:00']);
 });
 
 test('HTTP error feed enforces authorization, filters and auditing', async (t) => {
@@ -183,6 +204,7 @@ test('undefined ratios and latencies are not represented as zero', async (t) => 
     assert.equal(sections.activity.counts.stickinessPercent, undefined);
     assert.equal(sections.messageReadLatency.counts.readLatencySamples, 0);
     assert.equal(sections.messageReadLatency.counts.medianReadLatencyMs, undefined);
+    assert.equal(sections.uploadScans.counts.scanPassPercent, undefined);
 });
 
 test('worker heartbeat snapshot requires an authorized audited request', async (t) => {
@@ -213,12 +235,12 @@ test('message heatmap uses UTC weekday/hour buckets, filters the cohort and audi
 test('AD error groups and latency samples do not invent an average without timings', async (t) => {
     const { request } = await setup(t, {
         passwordRows: {
-            summary: { requested: 2, adSuccess: 1, adLatencySamples: 0, avgAdLatencySeconds: null },
+            summary: { requested: 2, adSuccess: 1, adLatencySamples: 0, avgAdLatencySeconds: null, pendingPastExpiry: 1 },
             errors: [{ groupKey: '0x80070005', groupCount: 1 }]
         }
     });
     const body = await (await request('/breakdowns?range=7d', '0546799693')).json();
-    assert.deepEqual(body.sections.passwordReset.counts, { requested: 2, adSuccess: 1, adLatencySamples: 0 });
+    assert.deepEqual(body.sections.passwordReset.counts, { requested: 2, adSuccess: 1, adLatencySamples: 0, pendingPastExpiry: 1 });
     assert.deepEqual(body.sections.resetErrors.counts, { '0x80070005': 1 });
 });
 

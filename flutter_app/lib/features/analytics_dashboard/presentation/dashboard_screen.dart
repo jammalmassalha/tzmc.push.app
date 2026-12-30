@@ -95,6 +95,20 @@ class _AnalyticsDashboardScreenState
       'resolutionSamples': ('Terminal tickets with status history', 'קריאות סגורות עם היסטוריה', 'الطلبات المنتهية ذات سجل الحالة'),
       'resolutionP50Seconds': ('Last terminal transition p50 (seconds)', 'מעבר אחרון לסיום p50 (שניות)', 'آخر انتقال للإنهاء p50 (ثوان)'),
       'resolutionP90Seconds': ('Last terminal transition p90 (seconds)', 'מעבר אחרון לסיום p90 (שניות)', 'آخر انتقال للإنهاء p90 (ثوان)'),
+      'scanPassed': ('Passed inspections', 'בדיקות שעברו', 'الفحوصات الناجحة'),
+      'scanRejected': ('Rejected inspections', 'בדיקות שנדחו', 'الفحوصات المرفوضة'),
+      'scanErrors': ('Inspection errors', 'שגיאות בבדיקה', 'أخطاء الفحص'),
+      'scanKnownSizes': ('Inspections with known size', 'בדיקות עם גודל ידוע', 'فحوصات ذات حجم معروف'),
+      'scanBytes': ('Inspected bytes (known sizes)', 'בתים שנבדקו (גודל ידוע)', 'البايتات المفحوصة (الأحجام المعروفة)'),
+      'scanPassPercent': ('Pass rate of completed inspections (%)', 'שיעור הצלחה בבדיקות שהושלמו (%)', 'نسبة نجاح الفحوصات المكتملة (٪)'),
+      'scanRejectedPercent': ('Rejection rate of completed inspections (%)', 'שיעור דחייה בבדיקות שהושלמו (%)', 'نسبة رفض الفحوصات المكتملة (٪)'),
+      'openTickets': ('Open tickets in period', 'קריאות פתוחות בתקופה', 'الطلبات المفتوحة في الفترة'),
+      'atRisk': ('Approaching configured deadline', 'מתקרבות למועד שהוגדר', 'تقترب من الموعد المحدد'),
+      'overdue': ('Past configured deadline', 'עברו את המועד שהוגדר', 'تجاوزت الموعد المحدد'),
+      'slaTargetMinutes': ('SLA target (minutes)', 'יעד SLA (דקות)', 'هدف SLA (دقائق)'),
+      'slaRiskWindowMinutes': ('Risk window (minutes)', 'חלון סיכון (דקות)', 'نافذة الخطر (دقائق)'),
+      'pendingPastExpiry': ('Incomplete requests past expiry', 'בקשות שלא הושלמו ותוקפן פג', 'الطلبات غير المكتملة بعد انتهاء صلاحيتها'),
+      'direct': ('Records without group ID', 'רשומות ללא מזהה קבוצה', 'سجلات بدون معرّف مجموعة'),
       'smsLogins': ('SMS logins', 'כניסות SMS', 'دخول SMS'),
       'windowsLogins': ('Windows logins', 'כניסות Windows', 'دخول Windows'),
       'reportingUsers': (
@@ -256,6 +270,9 @@ class _AnalyticsDashboardScreenState
       'statusZero': data.statusZero,
       'registered': data.registered,
       'previousRegistered': data.previousRegistered,
+      if (data.registeredToday != null) 'registeredToday': data.registeredToday!,
+      if (data.registeredLast7Days != null) 'registeredLast7Days': data.registeredLast7Days!,
+      if (data.registeredLast30Days != null) 'registeredLast30Days': data.registeredLast30Days!,
       'registration': data.registration
           .map((point) => {'day': point.day, 'registered': point.count})
           .toList(),
@@ -283,6 +300,9 @@ class _AnalyticsDashboardScreenState
         'status_zero,${data.statusZero}',
         'registered,${data.registered}',
         'previous_registered,${data.previousRegistered}',
+        if (data.registeredToday != null) 'registered_today,${data.registeredToday}',
+        if (data.registeredLast7Days != null) 'registered_last_7_days,${data.registeredLast7Days}',
+        if (data.registeredLast30Days != null) 'registered_last_30_days,${data.registeredLast30Days}',
         '',
         'date,registered',
         ...data.registration.map((point) => '${point.day},${point.count}'),
@@ -503,6 +523,12 @@ class _AnalyticsDashboardScreenState
         Icons.person_add_alt,
         data.registered - data.previousRegistered,
       ),
+      if (data.registeredToday case final count?)
+        (_text('New today (UTC)', 'נרשמו היום (UTC)', 'الجدد اليوم (UTC)'), count, Icons.today, null),
+      if (data.registeredLast7Days case final count?)
+        (_text('New last 7 days (UTC)', 'נרשמו ב־7 ימים (UTC)', 'الجدد آخر 7 أيام (UTC)'), count, Icons.date_range, null),
+      if (data.registeredLast30Days case final count?)
+        (_text('New last 30 days (UTC)', 'נרשמו ב־30 ימים (UTC)', 'الجدد آخر 30 يومًا (UTC)'), count, Icons.calendar_month, null),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -652,6 +678,10 @@ class _AnalyticsDashboardScreenState
                 ),
               ),
               (
+                'uploadScans',
+                _text('Upload inspections (includes thumbnails)', 'בדיקות העלאה (כולל תמונות ממוזערות)', 'فحوصات الرفع (تشمل الصور المصغرة)'),
+              ),
+              (
                 'clientOutbox',
                 _text(
                   'Client outbox (reports under 10 minutes)',
@@ -685,6 +715,10 @@ class _AnalyticsDashboardScreenState
               ),
               ('messages', _text('Messages', 'הודעות', 'الرسائل')),
               ('helpdesk', _text('Helpdesk', 'מוקד תמיכה', 'الدعم الفني')),
+              (
+                'helpdeskSla',
+                _text('Helpdesk SLA (configured policy)', 'SLA מוקד (מדיניות מוגדרת)', 'SLA الدعم (السياسة المحددة)'),
+              ),
               (
                 'helpdeskFirstNote',
                 _text('Time to first non-creator note', 'זמן עד להערה ראשונה מגורם אחר', 'الوقت حتى أول ملاحظة من غير المنشئ'),

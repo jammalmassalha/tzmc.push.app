@@ -130,8 +130,11 @@ const httpServer = http.createServer(app);
 app.disable('x-powered-by');
 const { createHttpHealthRecorder } = require('./backend/services/analytics-http-health');
 const httpHealth = createHttpHealthRecorder({ pool: mysqlLogsService.pool });
+const { createUploadScanRecorder, instrumentUploadValidation } = require('./backend/services/analytics-upload-scans');
+const uploadScans = createUploadScanRecorder({ pool: mysqlLogsService.pool });
 app.use(httpHealth.middleware);
 setInterval(() => { void httpHealth.flush(); }, 30000).unref();
+setInterval(() => { void uploadScans.flush(); }, 30000).unref();
 
 // ── Reverse proxy / load-balancer awareness ──
 // When running behind Nginx/Cloudflare/ELB/IIS-ARR (the norm in production),
@@ -538,7 +541,10 @@ function isAllowedMainUpload(file) { return uploadSecurityService.isAllowedMainU
 function isAllowedThumbnailUpload(file) { return uploadSecurityService.isAllowedThumbnailUpload(file || {}); }
 function buildSafeUploadFilename(file) { return uploadSecurityService.buildSafeUploadFilename(file || {}); }
 function safelyDeleteUploadedFile(file) { return uploadSecurityService.safelyDeleteUploadedFile(file); }
-function validateUploadedFileSecurity(file, options) { return uploadSecurityService.validateUploadedFileSecurity(file || {}, options); }
+const validateUploadedFileSecurity = instrumentUploadValidation(
+    (file, options) => uploadSecurityService.validateUploadedFileSecurity(file || {}, options),
+    uploadScans
+);
 const TRIMMABLE_EDGE_QUOTES = new Set([`'`, `"`, '`', '׳', '״']);
 function trimMatchingEdgeQuotes(value) {
    let result = String(value || '').trim();
@@ -5930,11 +5936,22 @@ app.use((req, res, next) => {
 
 const { createAnalyticsDashboardRouter } = require('./backend/routes/analytics-dashboard.routes');
 const { createAnalyticsRestrictionChecker } = require('./backend/services/analytics-access');
+const { parseHelpdeskSlaPolicy } = require('./backend/services/analytics-helpdesk-sla');
 const analyticsIsRestricted = createAnalyticsRestrictionChecker(mysqlLogsService);
+let helpdeskSlaPolicy = null;
+try {
+    helpdeskSlaPolicy = parseHelpdeskSlaPolicy(
+        process.env.ANALYTICS_HELPDESK_SLA_TARGET_MINUTES,
+        process.env.ANALYTICS_HELPDESK_SLA_RISK_MINUTES
+    );
+} catch (error) {
+    console.error('[ANALYTICS] Helpdesk SLA disabled:', error.message);
+}
 app.use(['/api/admin/dashboard', '/notify/api/admin/dashboard'], createAnalyticsDashboardRouter({
     pool: mysqlLogsService.pool,
     adminUserIds: process.env.ANALYTICS_ADMIN_USER_IDS,
     isRestricted: analyticsIsRestricted,
+    helpdeskSlaPolicy,
     workerStatus: () => ({
         shuttle: require('./backend/workers/shuttle-sheet-sync.worker').getShuttleSyncWorkerStatus(),
         shuttleOperations: require('./backend/workers/shuttle-operations-sync.worker').getShuttleOperationsSyncWorkerStatus()

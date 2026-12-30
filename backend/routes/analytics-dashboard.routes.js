@@ -35,7 +35,7 @@ function parseRange(query, now = new Date()) {
     return { range, start: new Date(start).toISOString(), endExclusive: new Date(end).toISOString() };
 }
 
-function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, workerStatus, now = () => new Date() }) {
+function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, workerStatus, helpdeskSlaPolicy, now = () => new Date() }) {
     const isAdminUser = createAnalyticsAdminChecker(adminUserIds);
     const router = express.Router();
 
@@ -76,22 +76,31 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
 
     router.get('/summary', async (req, res) => {
         let filters;
+        const reference = now();
         try {
-            filters = parseRange(req.query, now());
+            filters = parseRange(req.query, reference);
         } catch (error) {
             return res.status(400).json({ error: error.message });
         }
         try {
             const previousStart = new Date(Date.parse(filters.start) - (Date.parse(filters.endExclusive) - Date.parse(filters.start)));
+            const today = Date.UTC(reference.getUTCFullYear(), reference.getUTCMonth(), reference.getUTCDate());
+            const mysqlTime = (time) => new Date(time).toISOString().slice(0, 19).replace('T', ' ');
+            const tomorrow = mysqlTime(today + DAY_MS);
             const [rows] = await pool.execute(
                 `SELECT COUNT(*) AS total,
                     COALESCE(SUM(TRIM(COALESCE(\`Staus\`, '')) = '1' OR TRIM(COALESCE(\`ExeptionStatus\`, '')) = '1'), 0) AS approved,
                     COALESCE(SUM(TRIM(COALESCE(\`Staus\`, '')) = '0' AND TRIM(COALESCE(\`ExeptionStatus\`, '')) IN ('', '0')), 0) AS statusZero,
                     COALESCE(SUM(\`DateTimeRegistration\` >= ? AND \`DateTimeRegistration\` < ?), 0) AS registered,
-                    COALESCE(SUM(\`DateTimeRegistration\` >= ? AND \`DateTimeRegistration\` < ?), 0) AS previousRegistered
+                    COALESCE(SUM(\`DateTimeRegistration\` >= ? AND \`DateTimeRegistration\` < ?), 0) AS previousRegistered,
+                    COALESCE(SUM(\`DateTimeRegistration\` >= ? AND \`DateTimeRegistration\` < ?), 0) AS registeredToday,
+                    COALESCE(SUM(\`DateTimeRegistration\` >= ? AND \`DateTimeRegistration\` < ?), 0) AS registeredLast7Days,
+                    COALESCE(SUM(\`DateTimeRegistration\` >= ? AND \`DateTimeRegistration\` < ?), 0) AS registeredLast30Days
                  FROM \`Subscribe\``,
                 [filters.start.slice(0, 19).replace('T', ' '), filters.endExclusive.slice(0, 19).replace('T', ' '),
-                    previousStart.toISOString().slice(0, 19).replace('T', ' '), filters.start.slice(0, 19).replace('T', ' ')]
+                    previousStart.toISOString().slice(0, 19).replace('T', ' '), filters.start.slice(0, 19).replace('T', ' '),
+                    mysqlTime(today), tomorrow, mysqlTime(today - 6 * DAY_MS), tomorrow,
+                    mysqlTime(today - 29 * DAY_MS), tomorrow]
             );
             const row = rows[0];
             return res.json({
@@ -101,7 +110,10 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                     approved: Number(row.approved),
                     statusZero: Number(row.statusZero),
                     registered: Number(row.registered),
-                    previousRegistered: Number(row.previousRegistered)
+                    previousRegistered: Number(row.previousRegistered),
+                    registeredToday: Number(row.registeredToday),
+                    registeredLast7Days: Number(row.registeredLast7Days),
+                    registeredLast30Days: Number(row.registeredLast30Days)
                 }
             });
         } catch (error) {
@@ -251,12 +263,31 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                       FROM \`AnalyticsPushAttempts\` WHERE \`HourUtc\` >= ? AND \`HourUtc\` < ?`,
                 params: [start, end]
             },
+            uploadScans: {
+                sql: `SELECT COALESCE(SUM(CASE WHEN \`Outcome\` = 'passed' THEN \`Scans\` ELSE 0 END), 0) AS scanPassed,
+                        COALESCE(SUM(CASE WHEN \`Outcome\` = 'rejected' THEN \`Scans\` ELSE 0 END), 0) AS scanRejected,
+                        COALESCE(SUM(CASE WHEN \`Outcome\` = 'error' THEN \`Scans\` ELSE 0 END), 0) AS scanErrors,
+                        COALESCE(SUM(\`KnownSizes\`), 0) AS scanKnownSizes,
+                        COALESCE(SUM(\`Bytes\`), 0) AS scanBytes
+                      FROM \`AnalyticsUploadScans\` WHERE \`HourUtc\` >= ? AND \`HourUtc\` < ?`,
+                params: [start, end],
+                mapRows: (rows) => {
+                    const counts = Object.fromEntries(Object.entries(rows[0]).map(([key, value]) => [key, Number(value)]));
+                    const completed = counts.scanPassed + counts.scanRejected;
+                    if (completed) {
+                        counts.scanPassPercent = Math.round(100 * counts.scanPassed / completed);
+                        counts.scanRejectedPercent = Math.round(100 * counts.scanRejected / completed);
+                    }
+                    return counts;
+                }
+            },
             messages: {
                 sql: `SELECT COUNT(*) AS sent,
                         COALESCE(SUM(\`receiveDateTime\` IS NOT NULL), 0) AS delivered,
                         COALESCE(SUM(\`readDateTime\` IS NOT NULL), 0) AS \`read\`,
                         COALESCE(SUM(\`readDateTime\` IS NULL), 0) AS unread,
                         COALESCE(SUM(\`GroupId\` IS NOT NULL AND \`GroupId\` <> ''), 0) AS grouped,
+                        COALESCE(SUM(\`GroupId\` IS NULL OR \`GroupId\` = ''), 0) AS direct,
                         COALESCE(SUM((\`ImageUrl\` IS NOT NULL AND \`ImageUrl\` <> '') OR (\`FileUrl\` IS NOT NULL AND \`FileUrl\` <> '')), 0) AS attachments
                       FROM \`MessageActivities\`
                       WHERE \`ActionType\` IN ('message', 'queue-message') AND \`ActionTimestamp\` >= ? AND \`ActionTimestamp\` < ?`,
@@ -295,6 +326,24 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                 params: [start, end],
                 grouped: true
             },
+            helpdeskSla: helpdeskSlaPolicy ? {
+                sql: `SELECT COUNT(*) AS openTickets,
+                        COALESCE(SUM(TIMESTAMPDIFF(MINUTE, t.\`created_at\`, CURRENT_TIMESTAMP()) >= ?
+                          AND TIMESTAMPDIFF(MINUTE, t.\`created_at\`, CURRENT_TIMESTAMP()) < ?), 0) AS atRisk,
+                        COALESCE(SUM(TIMESTAMPDIFF(MINUTE, t.\`created_at\`, CURRENT_TIMESTAMP()) >= ?), 0) AS overdue
+                      FROM \`helpdesk_tickets\` t
+                      LEFT JOIN \`helpdesk_departments\` d ON d.\`name\` = t.\`department\`
+                      LEFT JOIN \`helpdesk_tickets_statuses\` s ON s.\`department_id\` = d.\`id\` AND s.\`status_key\` = t.\`status\`
+                      WHERE t.\`created_at\` >= ? AND t.\`created_at\` < ?
+                        AND COALESCE(s.\`is_terminal\`, 0) <> 1 AND LOWER(t.\`status\`) NOT IN ('resolved', 'closed')`,
+                params: [helpdeskSlaPolicy.targetMinutes - helpdeskSlaPolicy.riskMinutes,
+                    helpdeskSlaPolicy.targetMinutes, helpdeskSlaPolicy.targetMinutes, start, end],
+                mapRows: (rows) => ({
+                    ...Object.fromEntries(Object.entries(rows[0]).map(([key, value]) => [key, Number(value)])),
+                    slaTargetMinutes: helpdeskSlaPolicy.targetMinutes,
+                    slaRiskWindowMinutes: helpdeskSlaPolicy.riskMinutes
+                })
+            } : { unavailable: true },
             helpdeskFirstNote: {
                 sql: `SELECT COALESCE(MAX(sampleCount), 0) AS firstNoteSamples,
                         MAX(CASE WHEN rowNum = CEIL(sampleCount * 0.5) THEN durationSeconds END) AS firstNoteP50Seconds,
@@ -346,6 +395,8 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                         COALESCE(SUM(\`windows_update_status\` = 'SUCCESS'), 0) AS adSuccess,
                         COALESCE(SUM(\`windows_update_status\` = 'FAILED'), 0) AS adFailed,
                         COALESCE(SUM(\`status\` = 'EXPIRED'), 0) AS expired,
+                        COALESCE(SUM(\`status\` IN ('PENDING', 'VERIFIED') AND \`expires_at\` IS NOT NULL
+                          AND \`expires_at\` <= CURRENT_TIMESTAMP()), 0) AS pendingPastExpiry,
                         COUNT(CASE WHEN \`windows_update_status\` = 'SUCCESS'
                             AND \`windows_update_attempted_at\` >= \`created_at\` THEN 1 END) AS adLatencySamples,
                         ROUND(AVG(CASE WHEN \`windows_update_status\` = 'SUCCESS'
@@ -386,6 +437,7 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
             }
         };
         const sections = await Promise.all(Object.entries(queries).map(async ([name, query]) => {
+            if (query.unavailable) return [name, { available: false }];
             try {
                 const [rows] = await pool.execute(query.sql, query.params);
                 const counts = query.mapRows
