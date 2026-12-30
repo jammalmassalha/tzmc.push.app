@@ -21,10 +21,14 @@ const { rateLimit } = require('express-rate-limit');
 const { Server: SocketIOServer } = require('socket.io');
 const { Worker } = require('node:worker_threads');
 const { createAuthorizedUserMiddleware } = require('./backend/middleware/authorized-user.middleware');
+const { ensureSubscriberInMysql, saveLoginRegistration } = require('./backend/services/subscribe-registration');
+const { syncLoginDirectory } = require('./backend/services/login-directory-sync');
+const { disableUsernameReset } = require('./backend/middleware/disabled-username-reset');
 const { parseTrustedInternalIps, createTrustedOrAuthorizedMiddleware, internalTokenAuthorized } = require('./backend/utils/trusted-internal-ip');
 const { resolveAuthorizedUser: resolveSessionAuthorizedUser } = require('./backend/utils/authorized-user-resolution');
 const { createPhoneAuditMiddleware, PhoneAccessAuditLogger, AUDIT_TABLE_MIGRATION } = require('./backend/dist/middleware/phone-audit.middleware');
 const { registerAuthController } = require('./backend/controllers/auth.controller');
+const { createPasswordResetStatusHandler } = require('./backend/controllers/password-reset-status.controller');
 const fcmSender = require('./backend/services/fcm-sender');
 const { createFlutterPushService } = require('./backend/services/flutter-push-service');
 const { registerFlutterPushRoutes } = require('./backend/routes/flutter-push.routes');
@@ -1236,7 +1240,7 @@ const AUTH_CODE_SMS_DESTINATION_OVERRIDES = (() => {
     });
     return map;
 })();
-// Static-password test users: these users bypass SMS and sheet verification entirely.
+// Static-password test users: these users bypass SMS and verify using a fixed code.
 // Their OTP is a fixed code that never changes, making them suitable for Apple review accounts.
 // Configure via env: AUTH_CODE_STATIC_USERS=<review-phone>:<unique-six-digit-code>
 // Each entry is phone:code separated by commas.
@@ -3413,11 +3417,8 @@ function generateAuthCode() {
 }
 
 // ── Local auth-code fallback store ───────────────────────────────────────────
-// The Google Apps Script sheet write can time out (fetchWithRetry aborts after
-// its timeout window on cold Apps Script executions), which previously failed
-// the whole request-code call with "This operation was aborted" even though
-// the SMS was dispatched. Codes are always mirrored here (hashed, TTL-bound,
-// attempt-limited) so verification still succeeds when the sheet is slow/down.
+// The local mirror is hashed, TTL-bound, and attempt-limited; it is populated
+// after MySQL and Google Sheets confirm the registration and code write.
 const localAuthCodeStore = new Map(); // user -> { hash, salt, expiresAt, attemptsLeft }
 const AUTH_CODE_LOCAL_MAX_ATTEMPTS = 5;
 const AUTH_CODE_LOCAL_STORE_MAX_ENTRIES = 5000;
@@ -3622,61 +3623,16 @@ async function setAuthCodeOnSubscribeSheet(user, code) {
         throw new Error('Invalid verification code payload');
     }
 
-    // Static-password users have a fixed code — no sheet write needed.
-    if (AUTH_CODE_STATIC_USERS.has(normalizedUser)) {
-        return;
-    }
-
-    // Always mirror the code locally FIRST so a slow DB/sheet write can
-    // never invalidate the code the user is about to receive by SMS.
-    storeAuthCodeLocally(normalizedUser, normalizedCode);
-
-    // Primary store: the MySQL Subscribe table's `2FA` column — instant,
-    // no Google Apps Script round-trip.
-    let persistedInDb = false;
-    if (mysqlLogsService && typeof mysqlLogsService.setAuthCode === 'function') {
-        try {
-            persistedInDb = await mysqlLogsService.setAuthCode(
-                normalizedUser,
-                normalizedCode,
-                AUTH_CODE_TTL_SECONDS
-            );
-        } catch (error) {
-            console.warn(`[AUTH CODE] DB 2FA persistence failed for ***${normalizedUser.slice(-4)}: ${error && error.message ? error.message : error}`);
-        }
-    }
-
-    // Legacy sync: keep the Google Sheet updated WITHOUT blocking the response.
-    // The DB (and local mirror) are authoritative for verification.
-    void (async () => {
-        try {
-            const response = await fetchWithRetry(
-                GOOGLE_SHEET_URL,
-                {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        action: 'set_login_code',
-                        user: normalizedUser,
-                        code: normalizedCode,
-                        ttlSeconds: AUTH_CODE_TTL_SECONDS,
-                        token: AUTH_CODE_SHEET_TOKEN
-                    })
-                },
-                { timeoutMs: 15000, retries: 2, backoffMs: 600 }
-            );
-            if (!response.ok) {
-                throw new Error(`Failed to persist verification code (${response.status})`);
-            }
-            const payload = await response.json();
-            if (!payload || payload.result !== 'success') {
-                throw new Error(payload && payload.message ? payload.message : 'Sheet update failed');
-            }
-        } catch (error) {
-            const reason = error && error.message ? String(error.message) : 'unknown error';
-            console.warn(`[AUTH CODE] Background sheet sync failed for ***${normalizedUser.slice(-4)} (DB${persistedInDb ? '' : ' unavailable,'} local fallback in use): ${reason}`);
-        }
-    })();
+    await saveLoginRegistration({
+        mysqlLogsService,
+        user: normalizedUser,
+        code: normalizedCode,
+        ttlSeconds: AUTH_CODE_TTL_SECONDS,
+        fetchWithRetry,
+        sheetUrl: GOOGLE_SHEET_URL,
+        sheetToken: AUTH_CODE_SHEET_TOKEN,
+        storeLocally: storeAuthCodeLocally
+    });
 }
 
 async function verifyAuthCodeFromSubscribeSheet(user, code) {
@@ -6175,6 +6131,15 @@ registerAuthController(app, {
     authCodeVerifyRateLimitByUser,
     AUTH_CODE_VERIFY_RATE_LIMIT_MAX_PER_USER,
     verifyAuthCodeFromSubscribeSheet,
+    prepareLoginDirectory: async (user) => {
+        await ensureSubscriberInMysql(mysqlLogsService, user);
+        await syncLoginDirectory({
+            user,
+            mysqlLogsService,
+            fetchWithRetry,
+            directoryUrl: String(process.env.USER_DETAILS_URL || 'http://10.221.120.110:3000/user-details').trim()
+        });
+    },
     createSessionToken,
     setSessionCookie,
     upsertLocalDeviceSubscriptionsFromRegistration,
@@ -9008,59 +8973,10 @@ registerReadRoute(
     app,
     ['/reset-password/status', '/notify/reset-password/status'],
     authorizePasswordResetRequest('status', 60, 30, 60 * 1000),
-    async (req, res) => {
-        try {
-            const user = req.resolvedUser;
-            const requestId = req.body && req.body.requestId;
-            
-            if (!user) {
-                return res.status(401).json({ error: 'Unauthorized' });
-            }
-
-            // Get the most recent request
-            let request = await passwordResetService.getActiveRequest(user);
-            if (requestId && !request) {
-                request = await passwordResetService.getRequest(requestId);
-            }
-
-            if (!request) {
-                return res.json({ response: null, message: 'No active password reset request' });
-            }
-
-            // Return database status and detailed response message
-            // If AD server reported an error, return the error message
-            // Otherwise, return the status value
-            let responseMessage = null;
-            if (request.windows_update_response) {
-                // AD server provided a detailed response (success or error message)
-                responseMessage = request.windows_update_response;
-            } else if (request.windows_update_status === 'SUCCESS' || request.status === 'COMPLETED') {
-                responseMessage = 'הסיסמה אופסה בהצלחה. ניתן להתחבר עם הסיסמה החדשה.';
-            } else if (request.windows_update_status === 'FAILED' || request.status === 'FAILED') {
-                responseMessage = 'אירעה שגיאה באיפוס הסיסמה. אנא פנה למחלקת מחשוב.';
-            } else if (request.windows_update_status === 'IN_PROGRESS') {
-                responseMessage = null; // Still processing
-            }
-
-            return res.json({ 
-                response: responseMessage,
-                requestId: request.id,
-                status: request.status,
-                windowsStatus: request.windows_update_status,
-                windowsUpdateResponse: request.windows_update_response,
-                databaseEntry: {
-                    id: request.id,
-                    status: request.status,
-                    createdAt: request.created_at,
-                    completedAt: request.password_set_at
-                }
-            });
-        } catch (e) {
-            console.error('[RESET-PASSWORD/STATUS]', e);
-            res.status(500).json({ error: e.message });
-        }
-    }
+    createPasswordResetStatusHandler(passwordResetService)
 );
+
+app.use(['/reset-password/by-username', '/notify/reset-password/by-username'], disableUsernameReset);
 
 app.post(
     ['/reset-password/by-username/start', '/notify/reset-password/by-username/start'],

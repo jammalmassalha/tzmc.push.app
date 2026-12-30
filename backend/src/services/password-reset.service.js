@@ -308,6 +308,31 @@ class PasswordResetService {
         }
     }
 
+    async getLatestSubmittedRequest(userId, requestId = null) {
+        let sql = `
+            SELECT id, status, windows_update_status, created_at, password_set_at
+            FROM password_reset_requests
+            WHERE user_id = ?
+              AND request_type IN ('VERIFY_YEAR', 'SUBMIT_PASSWORD')
+              AND password_set_at IS NOT NULL
+              AND (expires_at IS NULL OR expires_at > NOW())
+        `;
+        const params = [userId];
+        if (requestId !== null && requestId !== undefined && requestId !== '') {
+            sql += ' AND id = ?';
+            params.push(requestId);
+        }
+        sql += ' ORDER BY id DESC LIMIT 1';
+
+        const connection = await this.pool.getConnection();
+        try {
+            const [rows] = await connection.execute(sql, params);
+            return rows.length > 0 ? rows[0] : null;
+        } finally {
+            connection.release();
+        }
+    }
+
     /**
      * Get active request for user
      * @param {string} userId - User ID

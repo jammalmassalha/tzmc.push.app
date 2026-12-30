@@ -144,6 +144,16 @@ test('syncSubscribeRows stores empty strings for missing authentication JSON', a
   assert.equal(queryCall.params[0][0][4], '');
 });
 
+test('sheet synchronization preserves directory-managed status and identity', async () => {
+  let query;
+  const service = createService({ queryImpl: async (sql) => { query = sql; return [{ affectedRows: 1 }]; } });
+  await service.syncSubscribeRows([{ user: '0500000000' }]);
+  for (const column of ['Staus', 'FullName', 'YearOfBirth', 'UserName']) {
+    assert.ok(query.includes(`\`${column}\` = IF(\`DirectoryStatusManaged\` = 1, \`${column}\`, VALUES(\`${column}\`))`));
+  }
+  assert.match(query, /`ExeptionStatus` = VALUES\(`ExeptionStatus`\)/);
+});
+
 test('FullResponse migration checks existing columns before adding one', async () => {
   const executeCalls = [];
   const service = createService({
