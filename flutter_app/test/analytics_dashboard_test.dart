@@ -172,7 +172,7 @@ void main() {
                 registeredToday: 1,
                 registeredLast7Days: 2,
                 registeredLast30Days: 3,
-                registration: [RegistrationPoint('2026-12-30', 1)],
+                registration: [RegistrationPoint('2026-12-29', 2), RegistrationPoint('2026-12-30', 1)],
                 sections: {
                   'passwordReset': {
                     'requested': 3,
@@ -209,6 +209,21 @@ void main() {
         of: find.byType(ListView).first,
         matching: find.byType(Scrollable),
       ).first;
+      final slider = find.byKey(const ValueKey('registration-slider'));
+      await tester.scrollUntilVisible(slider, 300, scrollable: contentScroll);
+      expect(tester.widget<Slider>(slider).semanticFormatterCallback!(1), '2026-12-30: 1');
+      final chart = find.byKey(const ValueKey('registration-chart'));
+      await tester.ensureVisible(chart);
+      final rect = tester.getRect(chart);
+      await tester.tapAt(Offset(rect.right - 2, rect.center.dy));
+      await tester.pumpAndSettle();
+      expect(find.text('2026-12-30: 1'), findsOneWidget);
+      tester.widget<Slider>(slider).onChanged!(0);
+      await tester.pumpAndSettle();
+      expect(find.text('2026-12-29: 2'), findsOneWidget);
+      tester.widget<Slider>(slider).onChanged!(1);
+      await tester.pumpAndSettle();
+      expect(find.text('2026-12-30: 1'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Message peak hours (UTC)'),
         300,

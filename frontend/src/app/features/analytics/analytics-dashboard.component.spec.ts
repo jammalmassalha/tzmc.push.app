@@ -61,7 +61,9 @@ describe('analytics access', () => {
       const body = url.includes('/failed-resets') ? { rows: [{ id: 7, error_code: '0x80070005' }] }
         : url.includes('/message-heatmap') ? { timezone: 'UTC', cells }
         : url.includes('/summary') ? { users: { total: 3, approved: 2, statusZero: 1, registered: 1, previousRegistered: 3, registeredToday: 1, registeredLast7Days: 2, registeredLast30Days: 3 } }
-        : url.includes('/timeseries') ? { registration: [] }
+        : url.includes('/timeseries') ? { registration: [
+          { day: '2026-12-29', registered: 2 }, { day: '2026-12-30', registered: 1 }
+        ] }
         : { sections: {
           passwordReset: { available: true, counts: {
             requested: 3, birthYearVerified: 2, smsVerified: 1, encrypted: 1, adSuccess: 1
@@ -91,6 +93,18 @@ describe('analytics access', () => {
     expect(fixture.nativeElement.textContent).toContain('-2 לעומת התקופה הקודמת');
     expect(fixture.nativeElement.textContent).toContain('נרשמו היום (UTC)');
     expect(fixture.nativeElement.textContent).toContain('רשומות זרם שטרם נמסרו');
+    const registrationSlider = fixture.nativeElement.querySelector('input[aria-label="בחירת יום רישום"]') as HTMLInputElement;
+    expect(registrationSlider.getAttribute('aria-valuetext')).toBe('2026-12-29: 2');
+    registrationSlider.value = '1';
+    registrationSlider.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(registrationSlider.getAttribute('aria-valuetext')).toBe('2026-12-30: 1');
+    expect(fixture.nativeElement.querySelector('.registration-area').getAttribute('d')).toContain('L100 100');
+    const chart = fixture.nativeElement.querySelector('.registration-chart') as SVGElement;
+    vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 100 } as DOMRect);
+    chart.dispatchEvent(new MouseEvent('click', { clientX: 0 }));
+    fixture.detectChanges();
+    expect(registrationSlider.getAttribute('aria-valuetext')).toBe('2026-12-29: 2');
     fixture.componentInstance.setPlatform('ios');
     fixture.componentInstance.departmentDraft.set('IT');
     fixture.componentInstance.applyDepartment();

@@ -97,12 +97,21 @@ interface Dashboard {
           <mat-card appearance="outlined" class="section">
             <mat-card-content>
               <h2>רישומים לפי יום</h2>
-              <div class="chart" role="img" aria-label="רישומים לפי יום">
-                @for (point of snapshot.registration; track point.day) {
-                  <div class="bar" [style.height.%]="barHeight(point.registered, snapshot.registration)"
-                    [title]="point.day + ': ' + point.registered"></div>
-                }
-              </div>
+              @if (snapshot.registration.length) {
+                <svg class="registration-chart" dir="ltr" viewBox="0 0 100 100" preserveAspectRatio="none"
+                  role="img" aria-label="מגמת רישום" (click)="selectRegistration($event, snapshot.registration)">
+                  <path class="registration-area" [attr.d]="registrationArea(snapshot.registration)"></path>
+                  <path class="registration-line" [attr.d]="registrationLine(snapshot.registration)"></path>
+                  <circle class="registration-point" r="1.5"
+                    [attr.cx]="registrationX(snapshot.registration)"
+                    [attr.cy]="registrationY(snapshot.registration)"></circle>
+                </svg>
+                <input type="range" dir="ltr" aria-label="בחירת יום רישום" min="0"
+                  [max]="snapshot.registration.length - 1" [value]="registrationIndex(snapshot.registration)"
+                  [attr.aria-valuetext]="registrationLabel(snapshot.registration)"
+                  (input)="selectedRegistration.set(+$any($event.target).value)">
+                <p>{{ registrationLabel(snapshot.registration) }}</p>
+              } @else { <p>אין נתוני רישום</p> }
             </mat-card-content>
           </mat-card>
           <mat-card appearance="outlined" class="section">
@@ -247,8 +256,10 @@ interface Dashboard {
     strong { font-size: 2rem; }
     .section { margin-top: 1rem; }
     .count { display: inline-block; margin: .25rem; padding: .5rem; border: 1px solid #aaa; border-radius: 1rem; }
-    .chart { height: 150px; display: flex; gap: 2px; align-items: end; direction: ltr; }
-    .bar { flex: 1; min-width: 1px; background: var(--mat-sys-primary, #0b57d0); }
+    .registration-chart { width: 100%; height: 150px; cursor: pointer; }
+    .registration-area { fill: var(--mat-sys-primary, #0b57d0); opacity: .18; }
+    .registration-line { fill: none; stroke: var(--mat-sys-primary, #0b57d0); stroke-width: 2; vector-effect: non-scaling-stroke; }
+    .registration-point { fill: var(--mat-sys-primary, #0b57d0); }
     .heatmap { overflow-x: auto; }
     .heatmap-row { display: grid; grid-template-columns: 3rem repeat(24, 1.4rem); gap: 2px; margin-bottom: 2px; }
     .heatmap-cell { height: 1.4rem; border-radius: 3px; background: var(--mat-sys-primary, #0b57d0); }
@@ -266,6 +277,7 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
   private readonly api = inject(ChatApiService);
   private readonly realtime = inject(RealtimeTransportService);
   readonly range = signal('7d');
+  readonly selectedRegistration = signal(0);
   readonly platform = signal('');
   readonly department = signal('');
   readonly departmentDraft = signal('');
@@ -351,6 +363,7 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
 
   setRange(range: string): void {
     this.clearDetail();
+    this.selectedRegistration.set(0);
     this.range.set(range);
     void this.refresh();
   }
@@ -538,8 +551,43 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
     ];
   }
 
-  barHeight(value: number, points: Point[]): number {
-    return Math.max(value > 0 ? 2 : 0, value * 100 / Math.max(1, ...points.map((point) => point.registered)));
+  registrationIndex(points: Point[]): number {
+    return Math.min(Math.max(0, this.selectedRegistration()), points.length - 1);
+  }
+
+  registrationLabel(points: Point[]): string {
+    const point = points[this.registrationIndex(points)];
+    return point ? `${point.day}: ${point.registered}` : '';
+  }
+
+  registrationX(points: Point[]): number {
+    return points.length === 1 ? 50 : this.registrationIndex(points) * 100 / (points.length - 1);
+  }
+
+  registrationY(points: Point[]): number {
+    const max = Math.max(1, ...points.map((point) => point.registered));
+    return 100 - points[this.registrationIndex(points)].registered * 96 / max;
+  }
+
+  registrationLine(points: Point[]): string {
+    const max = Math.max(1, ...points.map((point) => point.registered));
+    return points.map((point, index) => {
+      const x = points.length === 1 ? 50 : index * 100 / (points.length - 1);
+      return `${index ? 'L' : 'M'}${x} ${100 - point.registered * 96 / max}`;
+    }).join(' ');
+  }
+
+  registrationArea(points: Point[]): string {
+    return points.length > 1 ? `${this.registrationLine(points)} L100 100 L0 100 Z` : '';
+  }
+
+  selectRegistration(event: MouseEvent, points: Point[]): void {
+    const target = event.currentTarget as SVGElement;
+    const bounds = target.getBoundingClientRect();
+    if (bounds.width > 0 && points.length) {
+      const fraction = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
+      this.selectedRegistration.set(Math.round(fraction * (points.length - 1)));
+    }
   }
 
   hasResetStages(counts: Record<string, number>): boolean {

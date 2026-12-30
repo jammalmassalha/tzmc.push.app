@@ -23,6 +23,7 @@ class _AnalyticsDashboardScreenState
     extends ConsumerState<AnalyticsDashboardScreen> {
   DashboardFilter _filter = (range: '7d', start: null, end: null, platform: null, department: null);
   bool _live = true;
+  int _registrationIndex = -1;
   Timer? _timer;
   StreamSubscription<void>? _analyticsSubscription;
   final _userController = TextEditingController();
@@ -273,6 +274,7 @@ class _AnalyticsDashboardScreenState
       return;
     }
     setState(() {
+      _registrationIndex = -1;
       _filter = (
         range: 'custom',
         start: _date(result.start),
@@ -452,6 +454,7 @@ class _AnalyticsDashboardScreenState
                             label: Text(item.$2),
                             selected: _filter.range == item.$1,
                             onSelected: (_) => setState(() {
+                              _registrationIndex = -1;
                               _filter = (range: item.$1, start: null, end: null,
                                 platform: _filter.platform, department: _filter.department);
                             }),
@@ -587,6 +590,9 @@ class _AnalyticsDashboardScreenState
 
   Widget _buildContent(DashboardData data) {
     final theme = Theme.of(context);
+    final selectedIndex = data.registration.isEmpty
+        ? -1
+        : _registrationIndex.clamp(0, data.registration.length - 1);
     final cards = <(String, int, IconData, int?)>[
       (
         _text('Total subscribers', 'כלל הרשומים', 'إجمالي المشتركين'),
@@ -700,32 +706,73 @@ class _AnalyticsDashboardScreenState
                       style: theme.textTheme.titleLarge,
                     ),
                     const SizedBox(height: 18),
-                    Semantics(
-                      label: _text(
-                        'Registration trend chart',
-                        'תרשים מגמת רישום',
-                        'مخطط التسجيل',
-                      ),
-                      child: SizedBox(
-                        height: 150,
-                        width: double.infinity,
-                        child: CustomPaint(
-                          painter: _RegistrationPainter(
-                            data.registration,
-                            theme.colorScheme.primary,
+                    LayoutBuilder(
+                      builder: (context, constraints) => GestureDetector(
+                        key: const ValueKey('registration-chart'),
+                        behavior: HitTestBehavior.opaque,
+                        onTapDown: data.registration.isEmpty ? null : (details) {
+                          final max = data.registration.length - 1;
+                          final position = constraints.maxWidth > 0
+                              ? details.localPosition.dx / constraints.maxWidth : 0.0;
+                          setState(() => _registrationIndex = (position * max).round().clamp(0, max));
+                        },
+                        child: Semantics(
+                          label: _text(
+                            'Registration trend chart',
+                            'תרשים מגמת רישום',
+                            'مخطط التسجيل',
+                          ),
+                          child: SizedBox(
+                            height: 150,
+                            width: double.infinity,
+                            child: CustomPaint(
+                              painter: _RegistrationPainter(
+                                data.registration,
+                                theme.colorScheme.primary,
+                                selectedIndex,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                     const SizedBox(height: 8),
                     if (data.registration.isNotEmpty)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(data.registration.first.day),
-                          Text(data.registration.last.day),
-                        ],
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(data.registration.first.day),
+                            Text(data.registration.last.day),
+                          ],
+                        ),
                       ),
+                    if (selectedIndex >= 0) ...[
+                      Text(
+                        '${data.registration[selectedIndex].day}: ${data.registration[selectedIndex].count}',
+                        key: const ValueKey('registration-selection'),
+                      ),
+                      if (data.registration.length > 1)
+                        Semantics(
+                          label: _text('Select registration day', 'בחירת יום רישום', 'اختيار يوم التسجيل'),
+                          child: Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: Slider(
+                              key: const ValueKey('registration-slider'),
+                              value: selectedIndex.toDouble(),
+                              max: (data.registration.length - 1).toDouble(),
+                              divisions: data.registration.length - 1,
+                              label: '${data.registration[selectedIndex].day}: ${data.registration[selectedIndex].count}',
+                              semanticFormatterCallback: (value) {
+                                final point = data.registration[value.round()];
+                                return '${point.day}: ${point.count}';
+                              },
+                              onChanged: (value) => setState(() => _registrationIndex = value.round()),
+                            ),
+                          ),
+                        ),
+                    ],
                   ],
                 ),
               ),
@@ -1408,8 +1455,9 @@ class _AnalyticsDashboardScreenState
 class _RegistrationPainter extends CustomPainter {
   final List<RegistrationPoint> points;
   final Color color;
+  final int selectedIndex;
 
-  _RegistrationPainter(this.points, this.color);
+  _RegistrationPainter(this.points, this.color, this.selectedIndex);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1431,6 +1479,13 @@ class _RegistrationPainter extends CustomPainter {
         path.lineTo(x, y);
       }
     }
+    if (points.length > 1) {
+      final area = Path.from(path)
+        ..lineTo(size.width, size.height)
+        ..lineTo(0, size.height)
+        ..close();
+      canvas.drawPath(area, Paint()..color = color.withValues(alpha: 0.18));
+    }
     canvas.drawPath(
       path,
       Paint()
@@ -1438,9 +1493,15 @@ class _RegistrationPainter extends CustomPainter {
         ..strokeWidth = 3
         ..style = PaintingStyle.stroke,
     );
+    if (selectedIndex >= 0 && selectedIndex < points.length) {
+      final x = points.length == 1 ? size.width / 2 : size.width * selectedIndex / (points.length - 1);
+      final y = size.height - (points[selectedIndex].count / maxValue) * (size.height - 4);
+      canvas.drawCircle(Offset(x, y), 4, Paint()..color = color);
+    }
   }
 
   @override
   bool shouldRepaint(covariant _RegistrationPainter oldDelegate) =>
-      oldDelegate.points != points || oldDelegate.color != color;
+      oldDelegate.points != points || oldDelegate.color != color ||
+      oldDelegate.selectedIndex != selectedIndex;
 }
