@@ -53,6 +53,13 @@ async function setup(t, options = {}) {
                 if (!options.passwordRows) throw new Error('table unavailable');
                 return [sql.includes('GROUP BY groupKey') ? options.passwordRows.errors : [options.passwordRows.summary]];
             }
+            if (sql.includes('shuttle_operations_orders') && sql.includes('operationsBacklogPending')) {
+                return [[{ operationsBacklogPending: 2, operationsBacklogProcessing: 0, operationsBacklogFailed: 1, operationsOldestBacklogSeconds: 30 }]];
+            }
+            if (sql.includes('shuttle_operations_orders')) {
+                return [[{ operationsOrders: 3, operationsPending: 1, operationsProcessing: 0, operationsFailed: 1,
+                    operationsSynced: 1, operationsSyncSamples: 1, operationsAvgSyncSeconds: 20 }]];
+            }
             if (sql.includes('shuttle_orders') && sql.includes('backlogPending')) {
                 return [[{ backlogPending: 2, backlogProcessing: 1, backlogFailed: 1, oldestBacklogSeconds: 60 }]];
             }
@@ -156,6 +163,9 @@ test('breakdowns distinguish missing telemetry from zero and use selected period
     assert.equal(body.sections.messageReadLatency.counts.readLatencySamples, 4);
     assert.equal(body.sections.shuttleBacklog.counts.oldestBacklogSeconds, 60);
     assert.equal(body.sections.shuttle.counts.avgSyncLagSeconds, 5);
+    assert.equal(body.sections.shuttleOperations.counts.operationsOrders, 3);
+    assert.equal(body.sections.shuttleOperations.counts.operationsAvgSyncSeconds, 20);
+    assert.equal(body.sections.shuttleOperationsBacklog.counts.operationsOldestBacklogSeconds, 30);
     assert.equal(body.sections.helpdeskFirstNote.counts.firstNoteP50Seconds, 30);
     assert.equal(body.sections.helpdeskResolution.counts.resolutionP90Seconds, 120);
     assert.equal(body.sections.messages.counts.direct, 3);
@@ -172,6 +182,9 @@ test('breakdowns distinguish missing telemetry from zero and use selected period
     const message = calls.find((call) => call.sql.includes('MessageActivities'));
     assert.deepEqual(message.params, [Date.parse('2026-12-24T00:00:00Z'), Date.parse('2026-12-31T00:00:00Z')]);
     assert.deepEqual(calls.find((call) => call.sql.includes('AnalyticsClientActivity')).params, ['2026-12-24', '2026-12-31']);
+    assert.deepEqual(calls.find((call) => call.sql.includes('AS operationsOrders')).params,
+        ['2026-12-24 00:00:00', '2026-12-31 00:00:00']);
+    assert.deepEqual(calls.find((call) => call.sql.includes('AS operationsBacklogPending')).params, []);
 });
 
 test('worker Redis snapshots require an authorized audited request', async (t) => {

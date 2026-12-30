@@ -450,6 +450,27 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                           THEN GREATEST(0, TIMESTAMPDIFF(SECOND, \`created_at\`, CURRENT_TIMESTAMP())) END) AS oldestBacklogSeconds
                       FROM \`shuttle_orders\``,
                 params: []
+            },
+            shuttleOperations: {
+                sql: `SELECT COUNT(*) AS operationsOrders,
+                        COALESCE(SUM(\`sync_status\` = 'PENDING'), 0) AS operationsPending,
+                        COALESCE(SUM(\`sync_status\` = 'PROCESSING'), 0) AS operationsProcessing,
+                        COALESCE(SUM(\`sync_status\` = 'FAILED'), 0) AS operationsFailed,
+                        COALESCE(SUM(\`sync_status\` = 'SYNCED'), 0) AS operationsSynced,
+                        COUNT(CASE WHEN \`sync_status\` = 'SYNCED' AND \`synced_at\` >= \`created_at\` THEN 1 END) AS operationsSyncSamples,
+                        ROUND(AVG(CASE WHEN \`sync_status\` = 'SYNCED' AND \`synced_at\` >= \`created_at\`
+                          THEN TIMESTAMPDIFF(SECOND, \`created_at\`, \`synced_at\`) END)) AS operationsAvgSyncSeconds
+                      FROM \`shuttle_operations_orders\` WHERE \`created_at\` >= ? AND \`created_at\` < ?`,
+                params: [start, end]
+            },
+            shuttleOperationsBacklog: {
+                sql: `SELECT COALESCE(SUM(\`sync_status\` = 'PENDING'), 0) AS operationsBacklogPending,
+                        COALESCE(SUM(\`sync_status\` = 'PROCESSING'), 0) AS operationsBacklogProcessing,
+                        COALESCE(SUM(\`sync_status\` = 'FAILED'), 0) AS operationsBacklogFailed,
+                        MAX(CASE WHEN \`sync_status\` IN ('PENDING', 'PROCESSING', 'FAILED')
+                          THEN GREATEST(0, TIMESTAMPDIFF(SECOND, \`created_at\`, CURRENT_TIMESTAMP())) END) AS operationsOldestBacklogSeconds
+                      FROM \`shuttle_operations_orders\``,
+                params: []
             }
         };
         const sections = await Promise.all(Object.entries(queries).map(async ([name, query]) => {

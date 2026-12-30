@@ -252,6 +252,11 @@ writes, or duplicated after ambiguous retries.
 Password-reset pending-past-expiry counts are a snapshot of still-stored,
 incomplete requests; cleanup can delete expired rows, and this is not proof
 that a user abandoned the flow.
+Shuttle operations counts cover only orders recorded in the MySQL backup
+table. The direct Google Sheets submission can succeed even if that backup
+write fails. Its sync status describes the database outbox, not the original
+Sheets submission. Cancellations, no-shows and shift capacity are not captured
+reliably by these tables and are not inferred.
 To show live async-worker Redis metrics, set `ANALYTICS_WORKER_REDIS_URL` to
 the Redis instance used by those workers. It may differ from `REDIS_URL`.
 The dashboard reads only the `message-events` / `websocket-group` stream and

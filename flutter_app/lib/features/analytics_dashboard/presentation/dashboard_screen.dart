@@ -91,6 +91,17 @@ class _AnalyticsDashboardScreenState
       'backlogProcessing': ('Processing now', 'בטיפול כעת', 'قيد المعالجة الآن'),
       'backlogFailed': ('Failed now', 'נכשלו כעת', 'الفاشلة الآن'),
       'oldestBacklogSeconds': ('Oldest backlog age (seconds)', 'גיל התור הישן ביותר (שניות)', 'عمر أقدم طلب (ثوان)'),
+      'operationsOrders': ('Recorded operation orders', 'הזמנות תפעול שנרשמו', 'طلبات التشغيل المسجلة'),
+      'operationsPending': ('Pending sync', 'ממתינות לסנכרון', 'بانتظار المزامنة'),
+      'operationsProcessing': ('Syncing', 'בטיפול סנכרון', 'قيد المزامنة'),
+      'operationsFailed': ('Sync failed', 'סנכרון נכשל', 'فشلت المزامنة'),
+      'operationsSynced': ('Synced', 'סונכרנו', 'تمت المزامنة'),
+      'operationsSyncSamples': ('Synced orders with timing', 'הזמנות מסונכרנות עם תזמון', 'الطلبات المتزامنة ذات التوقيت'),
+      'operationsAvgSyncSeconds': ('Average sync delay (seconds)', 'זמן סנכרון ממוצע (שניות)', 'متوسط تأخير المزامنة (ثوان)'),
+      'operationsBacklogPending': ('Pending now', 'ממתינות כעת', 'المعلقة الآن'),
+      'operationsBacklogProcessing': ('Syncing now', 'בטיפול כעת', 'قيد المزامنة الآن'),
+      'operationsBacklogFailed': ('Failed now', 'נכשלו כעת', 'الفاشلة الآن'),
+      'operationsOldestBacklogSeconds': ('Oldest backlog age (seconds)', 'גיל התור הישן ביותר (שניות)', 'عمر أقدم طلب (ثوان)'),
       'firstNoteSamples': ('Tickets with a non-creator note', 'קריאות עם הערה מגורם אחר', 'طلبات ذات ملاحظة من غير المنشئ'),
       'firstNoteP50Seconds': ('First non-creator note p50 (seconds)', 'הערה ראשונה מגורם אחר p50 (שניות)', 'الملاحظة الأولى من غير المنشئ p50 (ثوان)'),
       'firstNoteP90Seconds': ('First non-creator note p90 (seconds)', 'הערה ראשונה מגורם אחר p90 (שניות)', 'الملاحظة الأولى من غير المنشئ p90 (ثوان)'),
@@ -845,6 +856,14 @@ class _AnalyticsDashboardScreenState
               (
                 'shuttleBacklog',
                 _text('Current shuttle outbox backlog', 'תור סנכרון הסעות נוכחי', 'قائمة مزامنة النقل الحالية'),
+              ),
+              (
+                'shuttleOperations',
+                _text('Recorded shuttle operations orders', 'הזמנות תפעול הסעות שנרשמו', 'طلبات تشغيل النقل المسجلة'),
+              ),
+              (
+                'shuttleOperationsBacklog',
+                _text('Current shuttle operations outbox', 'תור תפעול הסעות נוכחי', 'قائمة تشغيل النقل الحالية'),
               ),
             ])
               Card.outlined(

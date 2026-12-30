@@ -310,7 +310,9 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
     { key: 'passwordReset', label: 'איפוסי סיסמה' },
     { key: 'resetErrors', label: 'כשלי AD לפי קוד שגיאה (100 מובילים)' },
     { key: 'shuttle', label: 'הסעות' },
-    { key: 'shuttleBacklog', label: 'תור סנכרון הסעות נוכחי' }
+    { key: 'shuttleBacklog', label: 'תור סנכרון הסעות נוכחי' },
+    { key: 'shuttleOperations', label: 'הזמנות תפעול הסעות שנרשמו' },
+    { key: 'shuttleOperationsBacklog', label: 'תור תפעול הסעות נוכחי' }
   ];
   readonly weekdays = ['ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳', 'א׳'];
   readonly hours = Array.from({ length: 24 }, (_, hour) => hour);
@@ -609,7 +611,12 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
       birthYearVerified: 'שנת לידה אומתה', smsVerified: 'SMS אומת', encrypted: 'הוצפנו',
       adSuccess: 'AD הצליח', adFailed: 'AD נכשל', expired: 'פג תוקף', bookings: 'הזמנות',
       adLatencySamples: 'דגימות זמן AD מוצלחות', avgAdLatencySeconds: 'משך ממוצע עד השלמת AD (שניות)',
-      pending: 'ממתינות', processing: 'בטיפול', failed: 'נכשלו', synced: 'סונכרנו'
+      pending: 'ממתינות', processing: 'בטיפול', failed: 'נכשלו', synced: 'סונכרנו',
+      operationsOrders: 'הזמנות תפעול שנרשמו', operationsPending: 'ממתינות לסנכרון',
+      operationsProcessing: 'בטיפול סנכרון', operationsFailed: 'סנכרון נכשל', operationsSynced: 'סונכרנו',
+      operationsSyncSamples: 'הזמנות מסונכרנות עם תזמון', operationsAvgSyncSeconds: 'זמן סנכרון ממוצע (שניות)',
+      operationsBacklogPending: 'ממתינות כעת', operationsBacklogProcessing: 'בטיפול כעת',
+      operationsBacklogFailed: 'נכשלו כעת', operationsOldestBacklogSeconds: 'גיל התור הישן ביותר (שניות)'
     };
     return labels[key] ?? key;
   }
