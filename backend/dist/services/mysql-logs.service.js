@@ -2344,6 +2344,8 @@ class MysqlLogsService {
           \`FlutterWeb\` TEXT NULL,
           \`YearOfBirth\` VARCHAR(255) NULL,
           \`UserName\` VARCHAR(255) NULL,
+          \`EmployeeID\` VARCHAR(255) NULL,
+          \`DirectoryStatusManaged\` TINYINT NOT NULL DEFAULT 0,
           \`UpdatedAt\` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
       `);
@@ -2393,6 +2395,8 @@ class MysqlLogsService {
                     { name: 'FlutterWeb', type: 'TEXT NULL' },
                     { name: 'YearOfBirth', type: 'VARCHAR(255) NULL' },
                     { name: 'UserName', type: 'VARCHAR(255) NULL' },
+                    { name: 'EmployeeID', type: 'VARCHAR(255) NULL' },
+                    { name: 'DirectoryStatusManaged', type: 'TINYINT NOT NULL DEFAULT 0' },
                     { name: 'UpdatedAt', type: 'DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP' },
                 ];
                 for (const col of expectedColumns) {
@@ -2431,16 +2435,16 @@ class MysqlLogsService {
         \`PushType\` = VALUES(\`PushType\`),
         \`AuthJson\` = VALUES(\`AuthJson\`),
         \`AuthJsonPc\` = VALUES(\`AuthJsonPc\`),
-        \`FullName\` = VALUES(\`FullName\`),
-        \`Staus\` = VALUES(\`Staus\`),
+        \`FullName\` = IF(\`DirectoryStatusManaged\` = 1, \`FullName\`, VALUES(\`FullName\`)),
+        \`Staus\` = IF(\`DirectoryStatusManaged\` = 1, \`Staus\`, VALUES(\`Staus\`)),
         \`ExeptionStatus\` = VALUES(\`ExeptionStatus\`),
         \`ExeptionName\` = VALUES(\`ExeptionName\`),
         \`Upic\` = VALUES(\`Upic\`),
         \`2FA\` = VALUES(\`2FA\`),
         \`FlutterMobile\` = VALUES(\`FlutterMobile\`),
         \`FlutterWeb\` = VALUES(\`FlutterWeb\`),
-        \`YearOfBirth\` = VALUES(\`YearOfBirth\`),
-        \`UserName\` = VALUES(\`UserName\`)
+        \`YearOfBirth\` = IF(\`DirectoryStatusManaged\` = 1, \`YearOfBirth\`, VALUES(\`YearOfBirth\`)),
+        \`UserName\` = IF(\`DirectoryStatusManaged\` = 1, \`UserName\`, VALUES(\`UserName\`))
     `;
         const values = rows.map(r => {
             let dt = null;

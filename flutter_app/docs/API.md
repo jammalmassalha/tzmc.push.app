@@ -127,6 +127,19 @@ Content-Type: application/json
 ```
 
 #### Verify SMS Code
+
+After a valid code the server queries `USER_DETAILS_URL` and updates the
+subscriber's `Staus`, `FullName`, `YearOfBirth`, `UserName`, and `EmployeeID`
+before issuing a session. The response's picture fields are not written by this
+server. Directory-managed fields are not overwritten by later Subscribe sheet
+syncs; `ExeptionStatus` remains independent. If the directory is unavailable,
+invalid, or the database update fails, no session is issued and the user must
+request a new code. The Node SQL API `/user-details` implementation may itself
+attempt a photo upload. Configure `USER_DETAILS_URL` to use a protected network
+and preferably HTTPS.
+If `USER_DETAILS_URL` is unset, the server uses the configured installation's
+legacy internal endpoint at `http://10.221.120.110:3000/user-details`.
+
 ```
 POST /auth/session/verify-code
 Content-Type: application/json
