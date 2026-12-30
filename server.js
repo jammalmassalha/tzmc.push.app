@@ -9542,62 +9542,44 @@ async function checkOutgoingQueue() {
 // ======================================================
 // [NEW] SUBSCRIBE SHEET TO DB SYNC SERVICE & WEBHOOK
 // ======================================================
-async function syncSubscribeSheetToDb() {
-    console.log('[SUBSCRIBE-SYNC] Starting sync from Google Sheet to MySQL...');
-    try {
+let subscribeSyncInFlight = null;
+function syncSubscribeSheetToDb() {
+    if (subscribeSyncInFlight) return subscribeSyncInFlight;
+    subscribeSyncInFlight = (async () => {
+        console.log('[SUBSCRIBE-SYNC] Starting sync from Google Sheet to MySQL...');
         const { createSheetIntegrationServiceFromEnv } = require('./backend/dist/services');
-        const sheetIntegrationServiceInstance = createSheetIntegrationServiceFromEnv(process.env);
-        if (!sheetIntegrationServiceInstance || !mysqlLogsService) {
-            console.warn('[SUBSCRIBE-SYNC] mysqlLogsService or sheetIntegrationService not available.');
-            return;
-        }
-
-        const url = sheetIntegrationServiceInstance.buildGoogleSheetGetUrl({
-            action: 'get_subscribe_dump',
-            limit: '10000'
+        const { syncSubscribeSheet } = require('./backend/services/subscribe-sheet-sync');
+        const count = await syncSubscribeSheet({
+            sheetService: createSheetIntegrationServiceFromEnv(process.env),
+            mysqlLogsService,
+            fetchWithRetry
         });
+        console.log(`[SUBSCRIBE-SYNC] Successfully synced ${count} rows to DB.`);
 
-        const response = await fetchWithRetry(
-            url,
-            {},
-            { timeoutMs: 30000, retries: 2, backoffMs: 1000 }
-        );
-
-        if (!response.ok) {
-            throw new Error(`Google Sheet returned HTTP ${response.status}`);
-        }
-
-        const payload = await response.json();
-        if (payload && payload.result === 'success' && Array.isArray(payload.rows)) {
-            const rows = payload.rows;
-            await mysqlLogsService.syncSubscribeRows(rows);
-            console.log(`[SUBSCRIBE-SYNC] Successfully synced ${rows.length} rows to DB.`);
-
-            // Notify all active websocket clients of any updated status
-            if (typeof websocketClients !== 'undefined') {
-                for (const username of websocketClients.keys()) {
-                    try {
-                        const authResult = await mysqlLogsService.checkAuth(username);
-                        if (!authResult || authResult.status !== 'success') continue;
-                        const isRestricted = authResult.isRestricted === true;
-                        const sockets = websocketClients.get(username);
-                        if (sockets) {
-                            for (const socket of sockets) {
-                                socket.emit('user:status_updated', { isRestricted });
-                            }
+        // Notify all active websocket clients of any updated status
+        if (typeof websocketClients !== 'undefined') {
+            for (const username of websocketClients.keys()) {
+                try {
+                    const authResult = await mysqlLogsService.checkAuth(username);
+                    if (!authResult || authResult.status !== 'success') continue;
+                    const isRestricted = authResult.isRestricted === true;
+                    const sockets = websocketClients.get(username);
+                    if (sockets) {
+                        for (const socket of sockets) {
+                            socket.emit('user:status_updated', { isRestricted });
                         }
-                    } catch (err) {
-                        console.error('[SUBSCRIBE-SYNC] Error checking status for connected user during sync:', username, err);
                     }
+                } catch (err) {
+                    console.error('[SUBSCRIBE-SYNC] Error checking status for connected user during sync:', username, err);
                 }
             }
-        } else {
-            const errorMsg = payload && payload.message ? payload.message : 'Unknown sheet error';
-            throw new Error(errorMsg);
         }
-    } catch (error) {
+        return count;
+    })().catch((error) => {
         console.error('[SUBSCRIBE-SYNC] Sync failed:', error.message);
-    }
+        throw error;
+    }).finally(() => { subscribeSyncInFlight = null; });
+    return subscribeSyncInFlight;
 }
 
 const syncLimiter = rateLimit({
@@ -9612,11 +9594,11 @@ app.post(['/subscribe/sync', '/notify/subscribe/sync'], syncLimiter, async (req,
     }
     try {
         console.log('[API-SUBSCRIBE-SYNC] Manual subscription sync triggered.');
-        await syncSubscribeSheetToDb();
-        res.json({ status: 'success', message: 'Subscriptions synced successfully from Google Sheet to DB.' });
+        const rows = await syncSubscribeSheetToDb();
+        res.json({ status: 'success', message: 'Subscriptions synced successfully from Google Sheet to DB.', rows });
     } catch (error) {
         console.error('[API-SUBSCRIBE-SYNC] Failed:', error.message);
-        res.status(500).json({ error: error.message });
+        res.status(500).json({ status: 'error', message: 'Subscription sync failed. Check server logs.' });
     }
 });
 
@@ -9654,8 +9636,10 @@ startSubscriptionAuthRefreshScheduler();
 //startShuttleReminderScheduler();
 
 // Run the Google Sheet Subscribe to DB sync immediately at startup and then every 5 minutes (300,000 ms)
-syncSubscribeSheetToDb();
-const subscribeSyncSchedulerTimer = setInterval(syncSubscribeSheetToDb, 300000);
+syncSubscribeSheetToDb().catch(() => {});
+const subscribeSyncSchedulerTimer = setInterval(() => {
+    syncSubscribeSheetToDb().catch(() => {});
+}, 300000);
 
 const PORT = process.env.PORT || 3000;
 

@@ -2457,19 +2457,19 @@ class MysqlLogsService {
             return [
                 dt,
                 toTrimmedString(r.user),
-                toTrimmedString(r.pushType) || null,
+                toTrimmedString(r.pushType),
                 toTrimmedString(r.authJson),
                 toTrimmedString(r.authJsonPc),
-                toTrimmedString(r.fullName) || null,
-                toTrimmedString(r.staus) || null,
-                toTrimmedString(r.exeptionStatus) || null,
-                toTrimmedString(r.exeptionName) || null,
-                toTrimmedString(r.upic) || null,
-                toTrimmedString(r.twoFA || r['2fa'] || r['2FA']) || null,
-                toTrimmedString(r.flutterMobile) || null,
-                toTrimmedString(r.flutterWeb) || null,
-                toTrimmedString(r.yearOfBirth) || null,
-                toTrimmedString(r.userName) || null
+                toTrimmedString(r.fullName),
+                toTrimmedString(r.staus) || '0',
+                toTrimmedString(r.exeptionStatus) || '0',
+                toTrimmedString(r.exeptionName),
+                toTrimmedString(r.upic),
+                toTrimmedString(r.twoFA ?? r['2fa'] ?? r['2FA']),
+                toTrimmedString(r.flutterMobile),
+                toTrimmedString(r.flutterWeb),
+                toTrimmedString(r.yearOfBirth),
+                toTrimmedString(r.userName)
             ];
         }).filter(row => row[1]);
         if (values.length > 0) {

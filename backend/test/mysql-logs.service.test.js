@@ -126,7 +126,7 @@ test('ensureSubscribeTable does not rewrite keys when User is already unique', a
   assert.ok(!executes.some((sql) => /DROP PRIMARY KEY|ADD PRIMARY KEY|DELETE s1 FROM `Subscribe`/.test(sql)));
 });
 
-test('syncSubscribeRows stores empty strings for missing authentication JSON', async () => {
+test('syncSubscribeRows handles blank fields and numeric statuses', async () => {
   let queryCall;
   const service = createService({
     queryImpl: async (sql, params) => {
@@ -137,11 +137,17 @@ test('syncSubscribeRows stores empty strings for missing authentication JSON', a
 
   await service.syncSubscribeRows([
     { user: '0546799693', authJson: null, authJsonPc: undefined },
+    { user: '0500000000', staus: 0, exeptionStatus: 0 },
   ]);
 
   assert.ok(queryCall);
   assert.equal(queryCall.params[0][0][3], '');
   assert.equal(queryCall.params[0][0][4], '');
+  assert.deepEqual(queryCall.params[0][0].slice(2), [
+    '', '', '', '', '0', '0', '', '', '', '', '', '', '',
+  ]);
+  assert.equal(queryCall.params[0][1][6], '0');
+  assert.equal(queryCall.params[0][1][7], '0');
 });
 
 test('sheet synchronization preserves directory-managed status and identity', async () => {

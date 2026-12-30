@@ -101,6 +101,16 @@ docker compose logs -f app
 | `cd frontend && npx ng build` | Production frontend build |
 | `cd frontend && npx ng test --watch=false` | Run frontend unit tests (vitest) |
 
+### Subscribe sheet sync
+
+The server syncs the `Subscribe` sheet to MySQL at startup and every five minutes.
+To trigger it manually, send `POST /subscribe/sync` with the `x-admin-token`
+header set to `APP_SERVER_TOKEN`. The response reports the number of sheet rows
+processed, or HTTP 500 on failure; inspect `[SUBSCRIBE-SYNC]` logs for details.
+Pages are committed separately, so a failed run may have applied earlier pages.
+The sync updates sheet-managed fields including exception status and 2FA; it
+preserves directory-managed status and identity fields.
+
 ## Environment Variables
 
 Copy `backend/.env.example` to `.env` in the project root. Required variables:
