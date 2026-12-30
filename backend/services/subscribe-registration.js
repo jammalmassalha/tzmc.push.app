@@ -8,8 +8,10 @@ async function ensureSubscriberInMysql(mysqlLogsService, user) {
     await mysqlLogsService.ensureSubscribeTable();
     await mysqlLogsService.pool.execute(
         `INSERT INTO \`Subscribe\`
-            (\`DateTimeRegistration\`, \`User\`, \`AuthJson\`, \`AuthJsonPc\`, \`Staus\`, \`ExeptionStatus\`)
-         VALUES (NOW(), ?, '', '', '0', '0')
+            (\`DateTimeRegistration\`, \`User\`, \`PushType\`, \`AuthJson\`, \`AuthJsonPc\`,
+             \`FullName\`, \`Staus\`, \`ExeptionStatus\`, \`ExeptionName\`, \`Upic\`,
+             \`2FA\`, \`FlutterMobile\`, \`FlutterWeb\`, \`YearOfBirth\`, \`UserName\`)
+         VALUES (NOW(), ?, '', '', '', '', '0', '0', '', '', '', '', '', '', '')
          ON DUPLICATE KEY UPDATE \`User\` = \`User\``,
         [user]
     );

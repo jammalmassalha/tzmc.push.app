@@ -14,6 +14,17 @@ function setup({ initialUser, databaseFailure = false, sheetFailure = false } = 
                 events.push('database');
                 if (databaseFailure) throw new Error('database unavailable');
                 assert.match(sql, /ON DUPLICATE KEY UPDATE `User` = `User`/);
+                const insert = sql.match(/INSERT INTO `Subscribe`\s*\(([\s\S]*?)\)\s*VALUES\s*\(([\s\S]*?)\)\s*ON DUPLICATE/);
+                assert.ok(insert, 'expected subscriber insert');
+                const columns = [...insert[1].matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+                const values = insert[2].replace('NOW()', 'NOW').split(',').map((value) => value.trim());
+                assert.equal(columns.length, values.length);
+                const fields = Object.fromEntries(columns.map((column, index) => [column, values[index]]));
+                for (const column of ['PushType', 'AuthJson', 'AuthJsonPc', 'FullName', 'ExeptionName', 'Upic', '2FA', 'FlutterMobile', 'FlutterWeb', 'YearOfBirth', 'UserName']) {
+                    assert.equal(fields[column], "''", `${column} must have an explicit value`);
+                }
+                assert.equal(fields.Staus, "'0'");
+                assert.equal(fields.ExeptionStatus, "'0'");
                 if (!records.has(params[0])) {
                     records.set(params[0], { Staus: '0', ExeptionStatus: '0', FullName: '' });
                 }
