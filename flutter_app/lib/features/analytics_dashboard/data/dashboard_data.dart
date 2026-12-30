@@ -77,6 +77,7 @@ class DashboardData {
   final int? registeredLast30Days;
   final List<RegistrationPoint> registration;
   final Map<String, Map<String, int>?> sections;
+  final List<String> unmeasured;
 
   const DashboardData({
     required this.total,
@@ -89,6 +90,7 @@ class DashboardData {
     this.registeredLast30Days,
     required this.registration,
     this.sections = const {},
+    this.unmeasured = const [],
   });
 }
 
@@ -138,6 +140,9 @@ final dashboardDataProvider = FutureProvider.autoDispose
         registeredToday: (users['registeredToday'] as num?)?.toInt(),
         registeredLast7Days: (users['registeredLast7Days'] as num?)?.toInt(),
         registeredLast30Days: (users['registeredLast30Days'] as num?)?.toInt(),
+        unmeasured: (responses[2].data!['unmeasured'] as List<dynamic>? ?? [])
+            .whereType<String>()
+            .toList(growable: false),
         registration: points
             .map((raw) {
               final point = raw as Map<String, dynamic>;

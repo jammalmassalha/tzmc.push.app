@@ -4,6 +4,11 @@ const express = require('express');
 const { createAnalyticsAdminChecker } = require('../services/analytics-access');
 const { histogramCounts } = require('../services/analytics-http-health');
 const DAY_MS = 86400000;
+const UNMEASURED_METRICS = [
+    'pendingSuspended', 'dormantHighValue', 'ipad', 'pushDeliveryCtr',
+    'broadcastMessages', 'staleThreads', 'helpdeskDeflection', 'resetAbandonment',
+    'shuttleOutcomesCapacity', 'offlineConflicts'
+];
 
 function parseRange(query, now = new Date()) {
     if (Object.keys(query).some((key) => !['range', 'start', 'end'].includes(key)) ||
@@ -498,7 +503,11 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                 console.error('[ANALYTICS] Worker Redis snapshot failed:', error.message);
             }
         }
-        return res.json({ filters, sections: { ...Object.fromEntries(sections), ...workerRedis } });
+        return res.json({
+            filters,
+            sections: { ...Object.fromEntries(sections), ...workerRedis },
+            unmeasured: UNMEASURED_METRICS
+        });
     });
 
     router.get('/audit/export', async (req, res) => {

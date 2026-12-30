@@ -64,7 +64,7 @@ describe('analytics access', () => {
         : url.includes('/timeseries') ? { registration: [
           { day: '2026-12-29', registered: 2 }, { day: '2026-12-30', registered: 1 }
         ] }
-        : { sections: {
+        : { unmeasured: ['pushDeliveryCtr'], sections: {
           passwordReset: { available: true, counts: {
             requested: 3, birthYearVerified: 2, smsVerified: 1, encrypted: 1, adSuccess: 1
           } },
@@ -93,6 +93,8 @@ describe('analytics access', () => {
     expect(fixture.nativeElement.textContent).toContain('-2 לעומת התקופה הקודמת');
     expect(fixture.nativeElement.textContent).toContain('נרשמו היום (UTC)');
     expect(fixture.nativeElement.textContent).toContain('רשומות זרם שטרם נמסרו');
+    expect(fixture.nativeElement.textContent).toContain('מסירת התראות ושיעור פתיחה');
+    expect(fixture.nativeElement.textContent).toContain('אין פירוש הדבר שערכם אפס');
     const registrationSlider = fixture.nativeElement.querySelector('input[aria-label="בחירת יום רישום"]') as HTMLInputElement;
     expect(registrationSlider.getAttribute('aria-valuetext')).toBe('2026-12-29: 2');
     registrationSlider.value = '1';

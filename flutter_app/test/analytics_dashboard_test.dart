@@ -61,7 +61,9 @@ void main() {
         final path = invocation.positionalArguments.first as String;
         final data = path.endsWith('/summary')
           ? {'users': {'total': 0, 'approved': 0, 'statusZero': 0, 'registered': 0, 'previousRegistered': 0}}
-          : path.endsWith('/timeseries') ? {'registration': []} : {'sections': <String, dynamic>{}};
+          : path.endsWith('/timeseries') ? {'registration': []} : {
+              'sections': <String, dynamic>{}, 'unmeasured': ['pushDeliveryCtr']
+            };
         return Response<Map<String, dynamic>>(requestOptions: RequestOptions(path: path), statusCode: 200, data: data);
       });
     final container = ProviderContainer(overrides: [
@@ -71,8 +73,9 @@ void main() {
       httpClientProvider.overrideWithValue(client),
     ]);
     addTearDown(container.dispose);
-    await container.read(dashboardDataProvider(
+    final result = await container.read(dashboardDataProvider(
       (range: '7d', start: null, end: null, platform: 'ios', department: 'IT')).future);
+    expect(result.unmeasured, ['pushDeliveryCtr']);
     final calls = verify(() => client.get<Map<String, dynamic>>(
       captureAny(), queryParameters: captureAny(named: 'queryParameters'))).captured;
     final queries = <String, Map<String, dynamic>>{};
@@ -173,6 +176,7 @@ void main() {
                 registeredLast7Days: 2,
                 registeredLast30Days: 3,
                 registration: [RegistrationPoint('2026-12-29', 2), RegistrationPoint('2026-12-30', 1)],
+                unmeasured: ['pushDeliveryCtr'],
                 sections: {
                   'passwordReset': {
                     'requested': 3,
@@ -231,6 +235,13 @@ void main() {
       );
       expect(find.text('Message peak hours (UTC)'), findsOneWidget);
       expect(find.byTooltip('Mon 00:00 UTC: 3'), findsOneWidget);
+      final coverage = find.text('Metrics not collected');
+      await tester.scrollUntilVisible(coverage, 300, scrollable: contentScroll);
+      await Scrollable.ensureVisible(tester.element(coverage), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(coverage);
+      await tester.pumpAndSettle();
+      expect(find.text('Push delivery and open rate'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Reset stages'),
         300,

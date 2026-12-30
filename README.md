@@ -176,9 +176,13 @@ Activity and login-method counts start only after the activity migration and
 deployment; older activity cannot be reconstructed. Message receipt counts are
 per stored message record, not per recipient, and tickets, resets and shuttle
 breakdowns are cohorts created during the selected range. A missing source is
-reported as unavailable, never as zero. Other requested operational telemetry,
-including push-open, offline scanner events, SLA and API latency data, is not yet
-collected.
+reported as unavailable, never as zero. The breakdown response and client
+exports also identify requested metrics not currently collected: pending or
+suspended users, dormant high-value users, iPad-specific counts, push delivery
+and open rates, broadcast messages separately from grouped messages, stale
+threads, AI deflection, abandoned resets, shuttle cancellations/no-shows/
+utilization, and offline sync conflicts. These are not
+zero-valued metrics; they require reliable sources or additional instrumentation.
 
 Platform breakdowns count distinct authenticated users reporting each platform
 in the selected period, starting after deployment and migration 09. A user can

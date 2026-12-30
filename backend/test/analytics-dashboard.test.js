@@ -171,6 +171,8 @@ test('breakdowns distinguish missing telemetry from zero and use selected period
     assert.equal(body.sections.messages.counts.direct, 3);
     assert.equal(body.sections.helpdeskSla.available, false);
     assert.equal(body.sections.workerStream.available, false);
+    assert.ok(body.unmeasured.includes('pushDeliveryCtr'));
+    assert.ok(body.unmeasured.includes('shuttleOutcomesCapacity'));
     assert.equal(body.sections.uploadScans.counts.scanPassPercent, 75);
     assert.equal(body.sections.uploadScans.counts.scanRejectedPercent, 25);
     assert.equal(body.sections.pushAttempts.counts.fcmAccepted, 4);

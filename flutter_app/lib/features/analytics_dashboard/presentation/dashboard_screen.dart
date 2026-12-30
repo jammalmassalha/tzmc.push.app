@@ -68,6 +68,23 @@ class _AnalyticsDashboardScreenState
     }
   }
 
+  String _unmeasuredLabel(String key) {
+    final labels = <String, (String, String, String)>{
+      'pendingSuspended': ('Pending and suspended users', 'משתמשים ממתינים ומושעים', 'المستخدمون المعلقون والموقوفون'),
+      'dormantHighValue': ('Dormant high-value users', 'משתמשים בעלי ערך שאינם פעילים', 'المستخدمون ذوو القيمة غير النشطين'),
+      'ipad': ('iPad device breakdown', 'פילוח מכשירי iPad', 'تفصيل أجهزة iPad'),
+      'pushDeliveryCtr': ('Push delivery and open rate', 'מסירת התראות ושיעור פתיחה', 'تسليم الإشعارات ومعدل فتحها'),
+      'broadcastMessages': ('Broadcast messages separate from grouped messages', 'הודעות שידור בנפרד מהודעות קבוצתיות', 'رسائل البث منفصلة عن الرسائل الجماعية'),
+      'staleThreads': ('Unanswered and stale threads', 'שיחות שלא נענו או התיישנו', 'المحادثات المتأخرة أو دون رد'),
+      'helpdeskDeflection': ('Helpdesk AI deflection', 'פניות שנפתרו בידי בינה מלאכותית', 'حل طلبات الدعم بالذكاء الاصطناعي'),
+      'resetAbandonment': ('Abandoned password resets', 'איפוסי סיסמה שננטשו', 'طلبات إعادة تعيين كلمة المرور المتروكة'),
+      'shuttleOutcomesCapacity': ('Shuttle cancellations, no-shows and utilization', 'ביטולים, אי־הגעה וניצולת הסעות', 'إلغاء الرحلات وعدم الحضور ونسبة الاستخدام'),
+      'offlineConflicts': ('Offline sync conflicts', 'התנגשויות סנכרון לא מקוון', 'تعارضات المزامنة دون اتصال'),
+    };
+    final label = labels[key];
+    return label == null ? key : _text(label.$1, label.$2, label.$3);
+  }
+
   String _date(DateTime value) =>
       '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 
@@ -319,6 +336,7 @@ class _AnalyticsDashboardScreenState
           .map((point) => {'day': point.day, 'registered': point.count})
           .toList(),
       'sections': data.sections,
+      'unmeasured': data.unmeasured,
       'messageHeatmap':
           heatmap
               ?.map(
@@ -366,6 +384,7 @@ class _AnalyticsDashboardScreenState
                   (value) => '${csvCell('${section.key}_${value.key}')},${value.value}',
                 ),
         ),
+        ...data.unmeasured.map((name) => '${csvCell(name)},not_collected'),
         '',
         'weekday_utc,hour_utc,messages_sent',
         if (heatmap == null)
@@ -780,6 +799,20 @@ class _AnalyticsDashboardScreenState
             const SizedBox(height: 16),
             _buildHeatmap(),
             const SizedBox(height: 16),
+            if (data.unmeasured.isNotEmpty)
+              Card.outlined(
+                child: ExpansionTile(
+                  title: Text(_text('Metrics not collected', 'מדדים שאינם נאספים', 'مقاييس غير مجمعة')),
+                  subtitle: Text(_text(
+                    'These metrics are not available; they are not zero.',
+                    'המדדים אינם זמינים; אין פירוש הדבר שערכם אפס.',
+                    'هذه المقاييس غير متاحة، وليست صفراً.',
+                  )),
+                  children: data.unmeasured.map((key) => ListTile(
+                    title: Text(_unmeasuredLabel(key)),
+                  )).toList(),
+                ),
+              ),
             if (data.sections['passwordReset'] case final reset?)
               _buildResetStages(reset),
             if (data.sections['messages'] case final messages?)

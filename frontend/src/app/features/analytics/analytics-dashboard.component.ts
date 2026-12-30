@@ -22,6 +22,7 @@ interface Dashboard {
   summary: Summary;
   registration: Point[];
   sections: Record<string, Section>;
+  unmeasured: string[];
   heatmap: HeatmapCell[] | null;
   filters: Record<string, string>;
 }
@@ -80,6 +81,19 @@ interface Dashboard {
         }
         @if (data(); as snapshot) {
           <p>נתוני הסטטוס עדכניים; הרישום מוצג לפי ימים ב־UTC.</p>
+          @if (snapshot.unmeasured.length) {
+            <mat-card appearance="outlined" class="section">
+              <mat-card-content>
+                <h2>מדדים שאינם נאספים</h2>
+                <p>המדדים אינם זמינים; אין פירוש הדבר שערכם אפס.</p>
+                <ul>
+                  @for (metric of snapshot.unmeasured; track metric) {
+                    <li>{{ unmeasuredLabel(metric) }}</li>
+                  }
+                </ul>
+              </mat-card-content>
+            </mat-card>
+          }
           <section class="grid" aria-label="סקירה כללית">
             @for (card of cards(snapshot.summary.users); track card.label) {
               <mat-card appearance="outlined">
@@ -526,6 +540,7 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
       }
       if (this.allowed() && !controller.signal.aborted) {
         this.data.set({ summary, registration: timeseries.registration, sections: breakdowns.sections, heatmap,
+          unmeasured: Array.isArray(breakdowns.unmeasured) ? breakdowns.unmeasured.filter((value: unknown): value is string => typeof value === 'string') : [],
           filters: Object.fromEntries(breakdownParams.entries()) });
       }
     } catch (error) {
@@ -669,6 +684,22 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
     return labels[key] ?? key;
   }
 
+  unmeasuredLabel(key: string): string {
+    const labels: Record<string, string> = {
+      pendingSuspended: 'משתמשים ממתינים ומושעים',
+      dormantHighValue: 'משתמשים בעלי ערך שאינם פעילים',
+      ipad: 'פילוח מכשירי iPad',
+      pushDeliveryCtr: 'מסירת התראות ושיעור פתיחה',
+      broadcastMessages: 'הודעות שידור בנפרד מהודעות קבוצתיות',
+      staleThreads: 'שיחות שלא נענו או התיישנו',
+      helpdeskDeflection: 'פניות שנפתרו בידי בינה מלאכותית',
+      resetAbandonment: 'איפוסי סיסמה שננטשו',
+      shuttleOutcomesCapacity: 'ביטולים, אי־הגעה וניצולת הסעות',
+      offlineConflicts: 'התנגשויות סנכרון לא מקוון'
+    };
+    return labels[key] ?? key;
+  }
+
   exportData(data: Dashboard, json: boolean): void {
     if (!this.allowed()) return;
     const csvCell = (value: string): string => {
@@ -686,6 +717,7 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
         section.available && section.counts
           ? Object.entries(section.counts).map(([key, value]) => `${csvCell(`${name}_${key}`)},${value}`)
           : [`${csvCell(name)},unavailable`]),
+      ...data.unmeasured.map((name) => `${csvCell(name)},not_collected`),
       '', 'weekday_utc,hour_utc,messages_sent',
       ...(data.heatmap?.map((cell) => `${cell.weekday},${cell.hour},${cell.sent}`) ?? ['unavailable'])
     ];
