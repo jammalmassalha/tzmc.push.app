@@ -110,3 +110,22 @@ test('a failing Secretaries lookup keeps outsiders restricted but lets them sign
     assert.equal(result.status, 'success');
     assert.equal(result.isRestricted, true);
 });
+
+test('numeric Staus and ExeptionStatus columns are read correctly', async () => {
+    const { MysqlLogsService } = require('../dist/services/mysql-logs.service');
+    const service = Object.create(MysqlLogsService.prototype);
+    service.ensureSubscribeTable = async () => {};
+    service.ensureSecretariesTable = async () => {};
+    let row;
+    service.pool = {
+        async query(sql) {
+            return [sql.includes('`Secretaries`') ? [] : [row]];
+        }
+    };
+    row = { User: OUTSIDER, Staus: 0, ExeptionStatus: 0 };
+    assert.equal((await service.checkAuth(OUTSIDER)).isRestricted, true);
+    row = { User: OUTSIDER, Staus: 1, ExeptionStatus: 0 };
+    const approved = await service.checkAuth(OUTSIDER);
+    assert.equal(approved.status, 'success');
+    assert.equal(approved.isRestricted, undefined);
+});

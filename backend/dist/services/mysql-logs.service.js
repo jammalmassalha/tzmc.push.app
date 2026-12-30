@@ -2533,8 +2533,9 @@ class MysqlLogsService {
                 return { status: 'error', message: 'User not registered', isActive: false };
             }
             const row = rows[0];
-            const status = String(row.Staus || '').trim();
-            const exceptionStatus = String(row.ExeptionStatus || '').trim();
+            // These columns can be numeric, so a plain `||` fallback would drop 0.
+            const status = toTrimmedString(row.Staus);
+            const exceptionStatus = toTrimmedString(row.ExeptionStatus);
             const fullName = String(row.FullName || '').trim();
             if (status === '1' || exceptionStatus === '1') {
                 return { status: 'success', fullName, isActive: true };
@@ -2736,8 +2737,8 @@ class MysqlLogsService {
                     return [];
                 }
                 const userRow = userRows[0];
-                const status = String(userRow.Staus || '').trim();
-                const exceptionStatus = String(userRow.ExeptionStatus || '').trim();
+                const status = toTrimmedString(userRow.Staus);
+                const exceptionStatus = toTrimmedString(userRow.ExeptionStatus);
                 // If restricted user (status = 0 and exceptionStatus != 1), show all active secretaries
                 const isRestricted = status === '0' && (exceptionStatus === '' || exceptionStatus === '0')
                     && (await this.findRestrictedUsers([normalized])).size > 0;
@@ -2767,8 +2768,8 @@ class MysqlLogsService {
                 if (!user || user === 'undefined')
                     return;
                 const nameColF = String(row.FullName || '').trim();
-                const statusColG = String(row.Staus || '').trim();
-                const exceptionStatusColH = String(row.ExeptionStatus || '').trim();
+                const statusColG = toTrimmedString(row.Staus);
+                const exceptionStatusColH = toTrimmedString(row.ExeptionStatus);
                 const nameColI = String(row.ExeptionName || '').trim();
                 const upic = String(row.Upic || '').trim();
                 const finalName = nameColF !== '' ? nameColF : nameColI;
