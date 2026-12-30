@@ -24,6 +24,7 @@ const firebaseAdmin = require('firebase-admin');
 const { createDatabasePool } = require('../backend/config/db');
 const { createFcmWorker } = require('../backend/workers/fcm.worker');
 const { createRedisStreamsManager } = require('../backend/services/redis-streams');
+const { startWorkerHeartbeat } = require('../backend/services/analytics-worker-heartbeat');
 
 /**
  * Initialize Firebase Admin SDK
@@ -116,9 +117,11 @@ async function startWorker() {
         });
 
         console.log('[FCM Worker] ✓ Ready to process jobs');
+        const stopHeartbeat = startWorkerHeartbeat({ pool: dbPool, kind: 'fcm' });
 
         // Handle graceful shutdown
         process.on('SIGINT', async () => {
+            stopHeartbeat();
             console.log('[FCM Worker] Received SIGINT, shutting down...');
             try {
                 await fcmWorker.close();
@@ -133,6 +136,7 @@ async function startWorker() {
         });
 
         process.on('SIGTERM', async () => {
+            stopHeartbeat();
             console.log('[FCM Worker] Received SIGTERM, shutting down...');
             try {
                 await fcmWorker.close();

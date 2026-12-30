@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatStoreService } from '../../core/services/chat-store.service';
 import { ChatApiService } from '../../core/services/chat-api.service';
+import { RealtimeTransportService } from '../../core/services/realtime-transport.service';
 import { AnalyticsDashboardComponent } from './analytics-dashboard.component';
 
 describe('analytics access', () => {
@@ -98,6 +99,15 @@ describe('analytics access', () => {
     await fixture.componentInstance.loadDetail();
     expect(fetchSpy.mock.calls.length).toBe(calls);
     expect(fixture.componentInstance.detailError()).toBe('מספר טלפון לא תקין');
+    const refresh = vi.spyOn(fixture.componentInstance, 'refresh').mockResolvedValue();
+    const realtime = TestBed.inject(RealtimeTransportService);
+    realtime.analyticsInvalidation$.next();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    fixture.componentInstance.live.set(false);
+    realtime.analyticsInvalidation$.next();
+    expect(refresh).toHaveBeenCalledTimes(1);
     fixture.destroy();
+    realtime.analyticsInvalidation$.next();
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

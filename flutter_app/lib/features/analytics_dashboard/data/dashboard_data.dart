@@ -157,6 +157,8 @@ final dashboardDetailProvider = FutureProvider.autoDispose
         'stuck-outbox',
         'user-activity',
         'workers',
+        'http-errors',
+        'worker-heartbeats',
       ].contains(query.kind)) {
         throw ArgumentError('Invalid dashboard detail');
       }
@@ -165,7 +167,7 @@ final dashboardDetailProvider = FutureProvider.autoDispose
         throw ArgumentError('Invalid user ID');
       }
       final params = <String, dynamic>{
-        if (query.kind == 'failed-resets' || query.kind == 'user-activity') ...{
+        if (query.kind == 'failed-resets' || query.kind == 'user-activity' || query.kind == 'http-errors') ...{
           'range': query.filter.range,
           if (query.filter.start != null) 'start': query.filter.start,
           if (query.filter.end != null) 'end': query.filter.end,

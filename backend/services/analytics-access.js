@@ -8,4 +8,14 @@ function createAnalyticsAdminChecker(configuredIds) {
     return (user) => allowlist.has(String(user || '').trim());
 }
 
-module.exports = { createAnalyticsAdminChecker };
+function createAnalyticsRestrictionChecker(mysqlLogsService) {
+    return async (user) => {
+        const result = await mysqlLogsService.checkAuth(user);
+        if (!result || result.status !== 'success' || result.isActive !== true) {
+            throw new Error('Subscriber status unavailable or inactive');
+        }
+        return result.isRestricted === true;
+    };
+}
+
+module.exports = { createAnalyticsAdminChecker, createAnalyticsRestrictionChecker };

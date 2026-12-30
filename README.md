@@ -139,8 +139,10 @@ Apply `backend/migrations/06-analytics-audit.sql` and
 `backend/migrations/07-analytics-activity.sql` and
 `backend/migrations/09-analytics-client-platform.sql`, and
 `backend/migrations/10-analytics-client-events.sql`, and
-`backend/migrations/11-analytics-client-outbox.sql`, and
-`backend/migrations/12-analytics-push-attempts.sql` before starting the server.
+`backend/migrations/11-analytics-client-outbox.sql`,
+`backend/migrations/12-analytics-push-attempts.sql`, and
+`backend/migrations/13-analytics-http-health.sql`, and
+`backend/migrations/14-analytics-worker-heartbeats.sql` before starting the server.
 `backend/migrations/08-analytics-indexes.sql` adds query indexes; apply it
 during a maintenance window after the subscriber, message and helpdesk tables
 exist, since indexing large tables may take time.
@@ -150,9 +152,12 @@ session responses provide the client navigation capability; missing or
 unverifiable capabilities deny access. The server independently checks the
 validated session, the allowlist and account restrictions on each dashboard
 request. An unavailable audit store denies access.
+Live dashboards also receive a payload-free Socket.IO invalidation every
+30 seconds when connected. Each fanout rechecks the allowlist, account
+restriction and original socket session; polling remains the fallback.
 
 The `/api/admin/dashboard/summary`, `/timeseries`, `/breakdowns`,
-`/message-heatmap`, `/failed-resets`, `/stuck-outbox`, `/workers`, `/user-activity` and
+`/message-heatmap`, `/failed-resets`, `/stuck-outbox`, `/workers`, `/worker-heartbeats`, `/user-activity`, `/http-errors` and
 `/audit/export` endpoints audit each request. Most accept `range=today|7d|30d|custom`
 with inclusive `start` and `end` dates (`YYYY-MM-DD`) for custom ranges, bounded
 to 366 days. `/user-activity` additionally requires `userId`; `/audit/export`
@@ -196,6 +201,35 @@ while an authenticated session and network are available; these reports omit
 notification contents and are not replayed. Background receipts, browser
 service-worker events and opens before authentication are not measured, so
 these counts do not represent total delivery or a valid CTR.
+HTTP health counts completed responses from instrumented server processes,
+including static and dashboard requests. Latencies are bucket upper bounds,
+not exact percentiles; values above 10 seconds are reported as greater than
+10 seconds. Aborted and still-open responses are excluded. Batches flush every
+30 seconds; crashes, buffer exhaustion, failed writes or ambiguous retries may
+lose or duplicate measurements. The error feed contains up to 100 HTTP 5xx
+responses, their generated correlation IDs, methods and statuses, not error
+messages, URLs, request bodies or user identifiers.
+Median read latency uses message rows sent during the selected period with
+valid nonnegative send-to-read timestamps, rounded to milliseconds; its sample
+count excludes unread rows and rows with invalid timestamps. Group rows are
+not individual recipient receipts.
+Stickiness is current UTC DAU divided by current UTC MAU, expressed as a
+rounded percentage; it is omitted when MAU is zero.
+Shuttle sync latency is the mean creation-to-sync time for successfully synced
+orders created in the selected range. Backlog counts and oldest age are current
+snapshots across all orders, not historical values for the selected range.
+Helpdesk timing percentiles use nearest-rank p50/p90 for tickets created in the
+selected period. First-note timing uses the first note by someone other than
+the creator; it is a proxy, not necessarily the first response in another
+channel. Resolution timing uses the latest recorded terminal transition for
+currently terminal tickets, using current department status definitions.
+Missing or failed history writes and later status-definition changes can make
+the samples incomplete.
+The standalone FCM and WebSocket worker scripts report process heartbeats
+every 30 seconds; reports are considered fresh for 90 seconds. A heartbeat
+does not prove a worker is processing jobs. The dashboard lists at most 100
+instances seen in the last 30 days; old database rows are not automatically
+deleted. Shuttle worker status is shown separately.
 Client outbox totals are snapshots reported by authenticated installations:
 pending and retrying totals include only reports from the last 10 minutes.
 Stale reports are counted separately for the prior 30 days. Offline devices

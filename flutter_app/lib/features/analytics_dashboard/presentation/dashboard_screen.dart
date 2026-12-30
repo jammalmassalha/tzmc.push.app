@@ -5,8 +5,10 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/realtime/realtime_transport_service.dart';
 import '../data/dashboard_data.dart';
 
 class AnalyticsDashboardScreen extends ConsumerStatefulWidget {
@@ -22,12 +24,20 @@ class _AnalyticsDashboardScreenState
   DashboardFilter _filter = (range: '7d', start: null, end: null);
   bool _live = true;
   Timer? _timer;
+  StreamSubscription<void>? _analyticsSubscription;
   final _userController = TextEditingController();
   String? _lookupUser;
 
   @override
   void initState() {
     super.initState();
+    _analyticsSubscription = ref.read(realtimeTransportServiceProvider)
+        .analyticsInvalidation$.listen((_) {
+      if (_live && ref.read(analyticsAccessProvider)) {
+        ref.invalidate(dashboardDataProvider(_filter));
+        ref.invalidate(dashboardHeatmapProvider(_filter));
+      }
+    });
     _timer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (_live && ref.read(analyticsAccessProvider)) {
         ref.invalidate(dashboardDataProvider(_filter));
@@ -39,6 +49,7 @@ class _AnalyticsDashboardScreenState
   @override
   void dispose() {
     _timer?.cancel();
+    _analyticsSubscription?.cancel();
     _userController.dispose();
     super.dispose();
   }
@@ -62,6 +73,28 @@ class _AnalyticsDashboardScreenState
       'dau': ('Daily active', 'פעילים יומיים', 'نشط يوميًا'),
       'wau': ('Weekly active', 'פעילים שבועיים', 'نشط أسبوعيًا'),
       'mau': ('Monthly active', 'פעילים חודשיים', 'نشط شهريًا'),
+      'stickinessPercent': ('DAU / MAU (%, rounded)', 'DAU / MAU (%, מעוגל)', 'DAU / MAU (٪، مقرب)'),
+      'httpRequests': ('Completed HTTP requests', 'בקשות HTTP שהושלמו', 'طلبات HTTP المكتملة'),
+      'httpRateLimited': ('HTTP 429 responses', 'תגובות HTTP 429', 'استجابات HTTP 429'),
+      'httpServerErrors': ('HTTP 5xx responses', 'תגובות HTTP 5xx', 'استجابات HTTP 5xx'),
+      'httpP95UpperMs': ('p95 upper bound (ms)', 'גבול עליון p95 (מ״ש)', 'الحد الأعلى p95 (مللي ثانية)'),
+      'httpP99UpperMs': ('p99 upper bound (ms)', 'גבול עליון p99 (מ״ש)', 'الحد الأعلى p99 (مللي ثانية)'),
+      'httpP95AtLeastMs': ('p95 exceeds (ms)', 'p95 מעל (מ״ש)', 'p95 يتجاوز (مللي ثانية)'),
+      'httpP99AtLeastMs': ('p99 exceeds (ms)', 'p99 מעל (מ״ש)', 'p99 يتجاوز (مللي ثانية)'),
+      'readLatencySamples': ('Read latency samples', 'דגימות זמן קריאה', 'عينات وقت القراءة'),
+      'medianReadLatencyMs': ('Median read latency (ms)', 'זמן חציוני עד קריאה (מ״ש)', 'وسيط وقت القراءة (مللي ثانية)'),
+      'syncLagSamples': ('Synced orders with timing', 'הזמנות מסונכרנות עם תזמון', 'الطلبات المتزامنة ذات التوقيت'),
+      'avgSyncLagSeconds': ('Average sync delay (seconds)', 'זמן סנכרון ממוצע (שניות)', 'متوسط تأخير المزامنة (ثوان)'),
+      'backlogPending': ('Pending now', 'ממתינות כעת', 'المعلقة الآن'),
+      'backlogProcessing': ('Processing now', 'בטיפול כעת', 'قيد المعالجة الآن'),
+      'backlogFailed': ('Failed now', 'נכשלו כעת', 'الفاشلة الآن'),
+      'oldestBacklogSeconds': ('Oldest backlog age (seconds)', 'גיל התור הישן ביותר (שניות)', 'عمر أقدم طلب (ثوان)'),
+      'firstNoteSamples': ('Tickets with a non-creator note', 'קריאות עם הערה מגורם אחר', 'طلبات ذات ملاحظة من غير المنشئ'),
+      'firstNoteP50Seconds': ('First non-creator note p50 (seconds)', 'הערה ראשונה מגורם אחר p50 (שניות)', 'الملاحظة الأولى من غير المنشئ p50 (ثوان)'),
+      'firstNoteP90Seconds': ('First non-creator note p90 (seconds)', 'הערה ראשונה מגורם אחר p90 (שניות)', 'الملاحظة الأولى من غير المنشئ p90 (ثوان)'),
+      'resolutionSamples': ('Terminal tickets with status history', 'קריאות סגורות עם היסטוריה', 'الطلبات المنتهية ذات سجل الحالة'),
+      'resolutionP50Seconds': ('Last terminal transition p50 (seconds)', 'מעבר אחרון לסיום p50 (שניות)', 'آخر انتقال للإنهاء p50 (ثوان)'),
+      'resolutionP90Seconds': ('Last terminal transition p90 (seconds)', 'מעבר אחרון לסיום p90 (שניות)', 'آخر انتقال للإنهاء p90 (ثوان)'),
       'smsLogins': ('SMS logins', 'כניסות SMS', 'دخول SMS'),
       'windowsLogins': ('Windows logins', 'כניסות Windows', 'دخول Windows'),
       'reportingUsers': (
@@ -382,7 +415,7 @@ class _AnalyticsDashboardScreenState
             ),
             Expanded(
               child: result.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
+                loading: _buildSkeleton,
                 error: (error, stack) => Center(
                   child: Text(
                     _text(
@@ -393,6 +426,44 @@ class _AnalyticsDashboardScreenState
                   ),
                 ),
                 data: (data) => _buildContent(data),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSkeleton() {
+    final color = Theme.of(context).colorScheme.surfaceContainerHighest;
+    return Semantics(
+      label: _text('Loading analytics', 'טוען נתונים', 'جار تحميل البيانات'),
+      liveRegion: true,
+      child: ExcludeSemantics(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                for (var index = 0; index < 4; index++)
+                  Container(
+                    width: 180,
+                    height: 110,
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Container(
+              height: 180,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(12),
               ),
             ),
           ],
@@ -604,8 +675,24 @@ class _AnalyticsDashboardScreenState
                   'تقارير الدفع من العميل (عبر الاتصال فقط)',
                 ),
               ),
+              (
+                'httpHealth',
+                _text('HTTP health (bucketed latency)', 'מצב HTTP (זמני תגובה מקובצים)', 'حالة HTTP (زمن الاستجابة التقريبي)'),
+              ),
+              (
+                'messageReadLatency',
+                _text('Read latency for messages with receipts', 'זמן קריאה להודעות עם אישור', 'زمن قراءة الرسائل ذات الإيصالات'),
+              ),
               ('messages', _text('Messages', 'הודעות', 'الرسائل')),
               ('helpdesk', _text('Helpdesk', 'מוקד תמיכה', 'الدعم الفني')),
+              (
+                'helpdeskFirstNote',
+                _text('Time to first non-creator note', 'זמן עד להערה ראשונה מגורם אחר', 'الوقت حتى أول ملاحظة من غير المنشئ'),
+              ),
+              (
+                'helpdeskResolution',
+                _text('Time to latest terminal status', 'זמן עד לסטטוס סופי אחרון', 'الوقت حتى آخر حالة نهائية'),
+              ),
               (
                 'helpdeskDepartments',
                 _text(
@@ -631,6 +718,10 @@ class _AnalyticsDashboardScreenState
                 ),
               ),
               ('shuttle', _text('Shuttle', 'הסעות', 'النقل')),
+              (
+                'shuttleBacklog',
+                _text('Current shuttle outbox backlog', 'תור סנכרון הסעות נוכחי', 'قائمة مزامنة النقل الحالية'),
+              ),
             ])
               Card.outlined(
                 child: Padding(
@@ -966,7 +1057,7 @@ class _AnalyticsDashboardScreenState
         ),
         children: [
           DefaultTabController(
-            length: 4,
+            length: 6,
             child: Column(
               children: [
                 TabBar(
@@ -987,6 +1078,8 @@ class _AnalyticsDashboardScreenState
                       ),
                     ),
                     Tab(text: _text('Workers', 'עובדים', 'العمّال')),
+                    Tab(text: _text('HTTP errors', 'שגיאות HTTP', 'أخطاء HTTP')),
+                    Tab(text: _text('Worker heartbeats', 'פעימות עובדים', 'نبضات العمال')),
                     Tab(
                       text: _text(
                         'User activity',
@@ -1003,6 +1096,8 @@ class _AnalyticsDashboardScreenState
                       _detailResults('failed-resets'),
                       _detailResults('stuck-outbox'),
                       _detailResults('workers'),
+                      _detailResults('http-errors'),
+                      _detailResults('worker-heartbeats'),
                       Column(
                         children: [
                           Padding(
@@ -1150,6 +1245,15 @@ class _AnalyticsDashboardScreenState
                       .map((entry) => '${entry.key}: ${entry.value ?? '—'}')
                       .join('  ·  '),
                 ),
+                trailing: kind == 'http-errors' && row['CorrelationId'] is String
+                    ? IconButton(
+                        tooltip: _text('Copy correlation ID', 'העתקת מזהה מעקב', 'نسخ معرف التتبع'),
+                        icon: const Icon(Icons.copy),
+                        onPressed: () => Clipboard.setData(
+                          ClipboardData(text: row['CorrelationId'] as String),
+                        ),
+                      )
+                    : null,
               ),
           ],
         );

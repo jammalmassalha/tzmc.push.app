@@ -4,9 +4,11 @@ import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
+import { Subscription } from 'rxjs';
 import { getNotifyBaseUrl, runtimeConfig } from '../../core/config/runtime-config';
 import { ChatStoreService } from '../../core/services/chat-store.service';
 import { ChatApiService } from '../../core/services/chat-api.service';
+import { RealtimeTransportService } from '../../core/services/realtime-transport.service';
 
 interface Summary {
   users: { total: number; approved: number; statusZero: number; registered: number; previousRegistered: number };
@@ -14,7 +16,7 @@ interface Summary {
 interface Point { day: string; registered: number }
 interface HeatmapCell { weekday: number; hour: number; sent: number }
 interface Section { available: boolean; counts?: Record<string, number> }
-type DetailKind = 'failed-resets' | 'stuck-outbox' | 'workers' | 'user-activity';
+type DetailKind = 'failed-resets' | 'stuck-outbox' | 'workers' | 'user-activity' | 'http-errors' | 'worker-heartbeats';
 interface Dashboard {
   summary: Summary;
   registration: Point[];
@@ -53,7 +55,13 @@ interface Dashboard {
           <button mat-button (click)="refresh()"><mat-icon>refresh</mat-icon>רענון</button>
         </nav>
         @if (error()) { <p role="alert">לא ניתן לטעון נתונים. נסו שוב.</p> }
-        @if (loading()) { <p aria-live="polite">טוען נתונים…</p> }
+        @if (loading() && !data()) {
+          <div class="skeleton-grid" role="status" aria-label="טוען נתונים">
+            @for (placeholder of [1, 2, 3, 4]; track placeholder) {
+              <div class="skeleton"></div>
+            }
+          </div>
+        }
         @if (data(); as snapshot) {
           <p>נתוני הסטטוס עדכניים; הרישום מוצג לפי ימים ב־UTC.</p>
           <section class="grid" aria-label="סקירה כללית">
@@ -193,6 +201,9 @@ interface Dashboard {
                       @for (field of row | keyvalue; track field.key) {
                         <span><strong>{{ field.key }}</strong>: {{ field.value }}</span>
                       }
+                      @if (detailKind() === 'http-errors' && row['CorrelationId']) {
+                        <button mat-button (click)="copyCorrelationId(row['CorrelationId'])">העתקת מזהה מעקב</button>
+                      }
                     </div>
                   }
                 </div>
@@ -214,6 +225,8 @@ interface Dashboard {
       display: flex; gap: .25rem; flex-wrap: wrap; padding: .5rem; }
     .selected { border: 1px solid currentColor; border-radius: 2rem; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .75rem; }
+    .skeleton-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .75rem; }
+    .skeleton { height: 110px; border-radius: .75rem; background: var(--mat-sys-surface-container-highest, #ddd); }
     .grid mat-card-content { display: flex; flex-direction: column; gap: .5rem; padding: 1rem; }
     strong { font-size: 2rem; }
     .section { margin-top: 1rem; }
@@ -235,6 +248,7 @@ interface Dashboard {
 export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
   private readonly store = inject(ChatStoreService);
   private readonly api = inject(ChatApiService);
+  private readonly realtime = inject(RealtimeTransportService);
   readonly range = signal('7d');
   readonly startDate = signal(new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10));
   readonly endDate = signal(new Date().toISOString().slice(0, 10));
@@ -261,12 +275,17 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
     { key: 'clientOutbox', label: 'תור לקוח (דיווחים עד 10 דקות)' },
     { key: 'pushAttempts', label: 'ניסיונות דחיפה (התקבלו, לא בהכרח נמסרו)' },
     { key: 'pushClientEvents', label: 'דיווחי דחיפה מהלקוח (בחיבור בלבד)' },
+    { key: 'httpHealth', label: 'מצב HTTP (זמני תגובה מקובצים)' },
+    { key: 'messageReadLatency', label: 'זמן קריאה להודעות עם אישור' },
     { key: 'messages', label: 'הודעות' },
     { key: 'helpdesk', label: 'מוקד תמיכה' },
+    { key: 'helpdeskFirstNote', label: 'זמן עד להערה ראשונה מגורם אחר' },
+    { key: 'helpdeskResolution', label: 'זמן עד לסטטוס סופי אחרון' },
     { key: 'helpdeskDepartments', label: 'קריאות לפי מחלקה (100 מובילות)' },
     { key: 'passwordReset', label: 'איפוסי סיסמה' },
     { key: 'resetErrors', label: 'כשלי AD לפי קוד שגיאה (100 מובילים)' },
-    { key: 'shuttle', label: 'הסעות' }
+    { key: 'shuttle', label: 'הסעות' },
+    { key: 'shuttleBacklog', label: 'תור סנכרון הסעות נוכחי' }
   ];
   readonly weekdays = ['ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳', 'א׳'];
   readonly hours = Array.from({ length: 24 }, (_, hour) => hour);
@@ -275,11 +294,14 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
     { kind: 'failed-resets', label: 'איפוסים שנכשלו' },
     { kind: 'stuck-outbox', label: 'תורים תקועים' },
     { kind: 'workers', label: 'עובדים' },
+    { kind: 'http-errors', label: 'שגיאות HTTP' },
+    { kind: 'worker-heartbeats', label: 'פעימות עובדים' },
     { kind: 'user-activity', label: 'פעילות משתמש' }
   ];
   private timer?: ReturnType<typeof setInterval>;
   private request?: AbortController;
   private detailRequest?: AbortController;
+  private analyticsSubscription?: Subscription;
 
   allowed(): boolean {
     return this.store.isAuthenticated() && this.api.analyticsAccess();
@@ -287,6 +309,9 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     void this.refresh();
+    this.analyticsSubscription = this.realtime.analyticsInvalidation$.subscribe(() => {
+      if (this.live() && this.allowed()) void this.refresh();
+    });
     this.timer = setInterval(() => { if (this.live()) void this.refresh(); }, 60000);
   }
 
@@ -294,6 +319,7 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
     if (this.timer) clearInterval(this.timer);
     this.request?.abort();
     this.detailRequest?.abort();
+    this.analyticsSubscription?.unsubscribe();
   }
 
   setRange(range: string): void {
@@ -331,7 +357,7 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
       return;
     }
     const params = new URLSearchParams();
-    if (kind === 'failed-resets' || kind === 'user-activity') {
+    if (kind === 'failed-resets' || kind === 'user-activity' || kind === 'http-errors') {
       params.set('range', this.range());
       if (this.range() === 'custom') {
         params.set('start', this.startDate());
@@ -377,6 +403,15 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
       if (!controller.signal.aborted) this.detailError.set('לא ניתן לטעון נתונים');
     } finally {
       if (!controller.signal.aborted) this.detailLoading.set(false);
+    }
+  }
+
+  async copyCorrelationId(value: unknown): Promise<void> {
+    if (typeof value !== 'string') return;
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      this.detailError.set('לא ניתן להעתיק את מזהה המעקב');
     }
   }
 
@@ -486,7 +521,17 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
 
   metricLabel(key: string): string {
     const labels: Record<string, string> = {
-      dau: 'פעילים יומיים', wau: 'פעילים שבועיים', mau: 'פעילים חודשיים',
+      httpRequests: 'בקשות HTTP שהושלמו', httpRateLimited: 'תגובות HTTP 429', httpServerErrors: 'תגובות HTTP 5xx',
+      httpP95UpperMs: 'גבול עליון p95 (מ״ש)', httpP99UpperMs: 'גבול עליון p99 (מ״ש)',
+      httpP95AtLeastMs: 'p95 מעל (מ״ש)', httpP99AtLeastMs: 'p99 מעל (מ״ש)',
+      readLatencySamples: 'דגימות זמן קריאה', medianReadLatencyMs: 'זמן חציוני עד קריאה (מ״ש)',
+      syncLagSamples: 'הזמנות מסונכרנות עם תזמון', avgSyncLagSeconds: 'זמן סנכרון ממוצע (שניות)',
+      backlogPending: 'ממתינות כעת', backlogProcessing: 'בטיפול כעת', backlogFailed: 'נכשלו כעת',
+      oldestBacklogSeconds: 'גיל התור הישן ביותר (שניות)',
+      firstNoteSamples: 'קריאות עם הערה מגורם אחר', firstNoteP50Seconds: 'הערה ראשונה מגורם אחר p50 (שניות)',
+      firstNoteP90Seconds: 'הערה ראשונה מגורם אחר p90 (שניות)', resolutionSamples: 'קריאות סגורות עם היסטוריה',
+      resolutionP50Seconds: 'מעבר אחרון לסיום p50 (שניות)', resolutionP90Seconds: 'מעבר אחרון לסיום p90 (שניות)',
+      dau: 'פעילים יומיים', wau: 'פעילים שבועיים', mau: 'פעילים חודשיים', stickinessPercent: 'DAU / MAU (%, מעוגל)',
       reportingUsers: 'משתמשים שדיווחו פלטפורמה', android: 'Android', ios: 'iOS כולל iPad',
       web: 'דפדפן', windows: 'Windows', macos: 'macOS', linux: 'Linux', fuchsia: 'Fuchsia',
       barcode: 'סריקות ברקוד', ocr: 'פעולות OCR שהושלמו',

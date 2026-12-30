@@ -29,6 +29,7 @@ const { Server: SocketIOServer } = require('socket.io');
 const { createDatabasePool } = require('../backend/config/db');
 const { createWebSocketFanoutManager, createUserIdentificationMiddleware, createSocketConnectionHandler } = require('../backend/workers/websocket-fanout.worker');
 const { createRedisStreamsManager } = require('../backend/services/redis-streams');
+const { startWorkerHeartbeat } = require('../backend/services/analytics-worker-heartbeat');
 
 /**
  * Initialize Redis client
@@ -124,6 +125,7 @@ async function startWorker() {
 
         // Start fan-out processing
         await fanoutManager.start();
+        const stopHeartbeat = startWorkerHeartbeat({ pool: dbPool, kind: 'websocket-fanout' });
 
         // Start HTTP server
         const port = parseInt(process.env.WS_PORT || '3001');
@@ -134,6 +136,7 @@ async function startWorker() {
 
         // Handle graceful shutdown
         process.on('SIGINT', async () => {
+            stopHeartbeat();
             console.log('[WebSocket Worker] Received SIGINT, shutting down...');
             try {
                 await fanoutManager.stop();
@@ -149,6 +152,7 @@ async function startWorker() {
         });
 
         process.on('SIGTERM', async () => {
+            stopHeartbeat();
             console.log('[WebSocket Worker] Received SIGTERM, shutting down...');
             try {
                 await fanoutManager.stop();

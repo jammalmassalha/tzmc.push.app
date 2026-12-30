@@ -1,9 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tzmc_push/core/realtime/realtime_transport_service.dart';
 import 'package:tzmc_push/features/analytics_dashboard/data/dashboard_data.dart';
 import 'package:tzmc_push/features/analytics_dashboard/presentation/dashboard_screen.dart';
 import 'package:tzmc_push/features/auth/presentation/auth_state.dart';
+
+class FakeRealtimeTransport extends RealtimeTransportService {
+  final invalidations = StreamController<void>.broadcast();
+
+  @override
+  Stream<void> get analyticsInvalidation$ => invalidations.stream;
+}
 
 void main() {
   const filter = (range: '7d', start: null, end: null);
@@ -61,9 +71,14 @@ void main() {
     testWidgets('authorized user $user can see measured results', (
       tester,
     ) async {
+      final realtime = FakeRealtimeTransport();
+      addTearDown(realtime.invalidations.close);
+      addTearDown(realtime.dispose);
+      var loads = 0;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            realtimeTransportServiceProvider.overrideWithValue(realtime),
             currentUserProvider.overrideWithValue(user),
             isUserRestrictedProvider.overrideWithValue(false),
             analyticsPermissionProvider.overrideWithValue(true),
@@ -78,7 +93,9 @@ void main() {
               ),
             ),
             dashboardDataProvider(filter).overrideWith(
-              (ref) async => const DashboardData(
+              (ref) async {
+                loads += 1;
+                return const DashboardData(
                 total: 3,
                 approved: 2,
                 statusZero: 1,
@@ -100,7 +117,8 @@ void main() {
                     'unread': 2,
                   },
                 },
-              ),
+                );
+              },
             ),
           ],
           child: const MaterialApp(home: AnalyticsDashboardScreen()),
@@ -108,6 +126,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Executive activity'), findsOneWidget);
+      final initialLoads = loads;
+      realtime.invalidations.add(null);
+      await tester.pumpAndSettle();
+      expect(loads, initialLoads + 1);
       expect(find.text('Total subscribers'), findsOneWidget);
       expect(find.text('-2 vs previous period'), findsOneWidget);
       await tester.scrollUntilVisible(

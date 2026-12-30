@@ -128,6 +128,10 @@ const remoteEmployeeSyncService = createRemoteEmployeeSyncServiceFromEnv(process
 const app = express();
 const httpServer = http.createServer(app);
 app.disable('x-powered-by');
+const { createHttpHealthRecorder } = require('./backend/services/analytics-http-health');
+const httpHealth = createHttpHealthRecorder({ pool: mysqlLogsService.pool });
+app.use(httpHealth.middleware);
+setInterval(() => { void httpHealth.flush(); }, 30000).unref();
 
 // ── Reverse proxy / load-balancer awareness ──
 // When running behind Nginx/Cloudflare/ELB/IIS-ARR (the norm in production),
@@ -322,6 +326,7 @@ const corsOptions = {
     exposedHeaders: [
        'Content-Length',
        'X-CSRF-Token',
+       'X-Correlation-ID',
        'Retry-After',
        'X-RateLimit-Limit',
        'X-RateLimit-Remaining',
@@ -5924,10 +5929,12 @@ app.use((req, res, next) => {
 });
 
 const { createAnalyticsDashboardRouter } = require('./backend/routes/analytics-dashboard.routes');
+const { createAnalyticsRestrictionChecker } = require('./backend/services/analytics-access');
+const analyticsIsRestricted = createAnalyticsRestrictionChecker(mysqlLogsService);
 app.use(['/api/admin/dashboard', '/notify/api/admin/dashboard'], createAnalyticsDashboardRouter({
     pool: mysqlLogsService.pool,
     adminUserIds: process.env.ANALYTICS_ADMIN_USER_IDS,
-    isRestricted: restrictedAccess.isRestricted,
+    isRestricted: analyticsIsRestricted,
     workerStatus: () => ({
         shuttle: require('./backend/workers/shuttle-sheet-sync.worker').getShuttleSyncWorkerStatus(),
         shuttleOperations: require('./backend/workers/shuttle-operations-sync.worker').getShuttleOperationsSyncWorkerStatus()
@@ -5977,6 +5984,15 @@ const io = new SocketIOServer(httpServer, {
         skipMiddlewares: false
     }
 });
+
+const { createAnalyticsInvalidator } = require('./backend/services/analytics-realtime');
+const invalidateAnalytics = createAnalyticsInvalidator({
+    clients: websocketClients,
+    adminUserIds: process.env.ANALYTICS_ADMIN_USER_IDS,
+    isRestricted: analyticsIsRestricted,
+    resolveSocketUser: resolveSocketAuthorizedUser
+});
+setInterval(() => { void invalidateAnalytics(); }, 30000).unref();
 
 io.use((socket, next) => {
     try {

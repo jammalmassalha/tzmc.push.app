@@ -2,6 +2,7 @@
 
 const express = require('express');
 const { createAnalyticsAdminChecker } = require('../services/analytics-access');
+const { histogramCounts } = require('../services/analytics-http-health');
 const DAY_MS = 86400000;
 
 function parseRange(query, now = new Date()) {
@@ -185,7 +186,12 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                         COALESCE(SUM(CASE WHEN \`ActivityDate\` >= ? AND \`ActivityDate\` < ? THEN \`SmsLogins\` ELSE 0 END), 0) AS smsLogins,
                         COALESCE(SUM(CASE WHEN \`ActivityDate\` >= ? AND \`ActivityDate\` < ? THEN \`WindowsLogins\` ELSE 0 END), 0) AS windowsLogins
                       FROM \`AnalyticsUserActivity\``,
-                params: [start.slice(0, 10), end.slice(0, 10), start.slice(0, 10), end.slice(0, 10)]
+                params: [start.slice(0, 10), end.slice(0, 10), start.slice(0, 10), end.slice(0, 10)],
+                mapRows: (rows) => {
+                    const counts = Object.fromEntries(Object.entries(rows[0]).map(([key, value]) => [key, Number(value)]));
+                    if (counts.mau > 0) counts.stickinessPercent = Math.round(100 * counts.dau / counts.mau);
+                    return counts;
+                }
             },
             platforms: {
                 sql: `SELECT COUNT(DISTINCT \`UserId\`) AS reportingUsers,
@@ -220,6 +226,14 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                       FROM \`AnalyticsClientEvents\` WHERE \`CreatedAt\` >= ? AND \`CreatedAt\` < ?`,
                 params: [start, end]
             },
+            httpHealth: {
+                sql: `SELECT \`UpperBoundMs\`, SUM(\`Requests\`) AS Requests,
+                        SUM(\`RateLimited\`) AS RateLimited, SUM(\`ServerErrors\`) AS ServerErrors
+                      FROM \`AnalyticsHttpLatency\` WHERE \`MinuteUtc\` >= ? AND \`MinuteUtc\` < ?
+                      GROUP BY \`UpperBoundMs\``,
+                params: [start, end],
+                mapRows: histogramCounts
+            },
             clientOutbox: {
                 sql: `SELECT COUNT(CASE WHEN \`UpdatedAt\` >= UTC_TIMESTAMP() - INTERVAL 10 MINUTE THEN 1 END) AS reportingDevices,
                         COUNT(CASE WHEN \`UpdatedAt\` < UTC_TIMESTAMP() - INTERVAL 10 MINUTE THEN 1 END) AS staleDevices,
@@ -248,6 +262,21 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                       WHERE \`ActionType\` IN ('message', 'queue-message') AND \`ActionTimestamp\` >= ? AND \`ActionTimestamp\` < ?`,
                 params: [Date.parse(filters.start), Date.parse(filters.endExclusive)]
             },
+            messageReadLatency: {
+                sql: `SELECT COALESCE(MAX(sampleCount), 0) AS readLatencySamples,
+                        ROUND(AVG(latencyUs) / 1000) AS medianReadLatencyMs
+                      FROM (
+                        SELECT TIMESTAMPDIFF(MICROSECOND, \`sentDateTime\`, \`readDateTime\`) AS latencyUs,
+                               ROW_NUMBER() OVER (ORDER BY TIMESTAMPDIFF(MICROSECOND, \`sentDateTime\`, \`readDateTime\`), \`Id\`) AS rowNum,
+                               COUNT(*) OVER () AS sampleCount
+                        FROM \`MessageActivities\`
+                        WHERE \`ActionType\` IN ('message', 'queue-message')
+                          AND \`ActionTimestamp\` >= ? AND \`ActionTimestamp\` < ?
+                          AND \`sentDateTime\` IS NOT NULL AND \`readDateTime\` >= \`sentDateTime\`
+                      ) AS ranked
+                      WHERE rowNum IN (FLOOR((sampleCount + 1) / 2), FLOOR((sampleCount + 2) / 2))`,
+                params: [Date.parse(filters.start), Date.parse(filters.endExclusive)]
+            },
             helpdesk: {
                 sql: `SELECT COUNT(*) AS tickets,
                         COALESCE(SUM(COALESCE(s.\`is_terminal\`, 0) = 1 OR LOWER(t.\`status\`) IN ('resolved', 'closed')), 0) AS terminal,
@@ -265,6 +294,49 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                       GROUP BY groupKey ORDER BY groupCount DESC, groupKey LIMIT 100`,
                 params: [start, end],
                 grouped: true
+            },
+            helpdeskFirstNote: {
+                sql: `SELECT COALESCE(MAX(sampleCount), 0) AS firstNoteSamples,
+                        MAX(CASE WHEN rowNum = CEIL(sampleCount * 0.5) THEN durationSeconds END) AS firstNoteP50Seconds,
+                        MAX(CASE WHEN rowNum = CEIL(sampleCount * 0.9) THEN durationSeconds END) AS firstNoteP90Seconds
+                      FROM (
+                        SELECT durationSeconds, ROW_NUMBER() OVER (ORDER BY durationSeconds) AS rowNum,
+                               COUNT(*) OVER () AS sampleCount
+                        FROM (
+                          SELECT TIMESTAMPDIFF(SECOND, t.\`created_at\`, MIN(n.\`created_at\`)) AS durationSeconds
+                          FROM \`helpdesk_tickets\` t
+                          JOIN \`helpdesk_notes\` n ON n.\`ticket_id\` = t.\`id\`
+                            AND n.\`author_username\` <> t.\`creator_username\`
+                            AND n.\`created_at\` >= t.\`created_at\`
+                          WHERE t.\`created_at\` >= ? AND t.\`created_at\` < ?
+                          GROUP BY t.\`id\`, t.\`created_at\`
+                        ) AS samples
+                      ) AS ranked`,
+                params: [start, end]
+            },
+            helpdeskResolution: {
+                sql: `SELECT COALESCE(MAX(sampleCount), 0) AS resolutionSamples,
+                        MAX(CASE WHEN rowNum = CEIL(sampleCount * 0.5) THEN durationSeconds END) AS resolutionP50Seconds,
+                        MAX(CASE WHEN rowNum = CEIL(sampleCount * 0.9) THEN durationSeconds END) AS resolutionP90Seconds
+                      FROM (
+                        SELECT durationSeconds, ROW_NUMBER() OVER (ORDER BY durationSeconds) AS rowNum,
+                               COUNT(*) OVER () AS sampleCount
+                        FROM (
+                          SELECT TIMESTAMPDIFF(SECOND, t.\`created_at\`, MAX(h.\`created_at\`)) AS durationSeconds
+                          FROM \`helpdesk_tickets\` t
+                          JOIN \`helpdesk_status_history\` h ON h.\`ticket_id\` = t.\`id\` AND h.\`created_at\` >= t.\`created_at\`
+                          LEFT JOIN \`helpdesk_departments\` d ON d.\`name\` = t.\`department\`
+                          LEFT JOIN \`helpdesk_tickets_statuses\` currentStatus
+                            ON currentStatus.\`department_id\` = d.\`id\` AND currentStatus.\`status_key\` = t.\`status\`
+                          LEFT JOIN \`helpdesk_tickets_statuses\` historyStatus
+                            ON historyStatus.\`department_id\` = d.\`id\` AND historyStatus.\`status_key\` = h.\`new_status\`
+                          WHERE t.\`created_at\` >= ? AND t.\`created_at\` < ?
+                            AND (COALESCE(currentStatus.\`is_terminal\`, 0) = 1 OR LOWER(t.\`status\`) IN ('resolved', 'closed'))
+                            AND (COALESCE(historyStatus.\`is_terminal\`, 0) = 1 OR LOWER(h.\`new_status\`) IN ('resolved', 'closed'))
+                          GROUP BY t.\`id\`, t.\`created_at\`
+                        ) AS samples
+                      ) AS ranked`,
+                params: [start, end]
             },
             passwordReset: {
                 sql: `SELECT COUNT(*) AS requested,
@@ -296,15 +368,29 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                         COALESCE(SUM(\`sync_status\` = 'PENDING'), 0) AS pending,
                         COALESCE(SUM(\`sync_status\` = 'PROCESSING'), 0) AS processing,
                         COALESCE(SUM(\`sync_status\` = 'FAILED'), 0) AS failed,
-                        COALESCE(SUM(\`sync_status\` = 'SYNCED'), 0) AS synced
+                        COALESCE(SUM(\`sync_status\` = 'SYNCED'), 0) AS synced,
+                        COUNT(CASE WHEN \`sync_status\` = 'SYNCED' AND \`synced_at\` >= \`created_at\` THEN 1 END) AS syncLagSamples,
+                        ROUND(AVG(CASE WHEN \`sync_status\` = 'SYNCED' AND \`synced_at\` >= \`created_at\`
+                          THEN TIMESTAMPDIFF(SECOND, \`created_at\`, \`synced_at\`) END)) AS avgSyncLagSeconds
                       FROM \`shuttle_orders\` WHERE \`created_at\` >= ? AND \`created_at\` < ?`,
                 params: [start, end]
+            },
+            shuttleBacklog: {
+                sql: `SELECT COALESCE(SUM(\`sync_status\` = 'PENDING'), 0) AS backlogPending,
+                        COALESCE(SUM(\`sync_status\` = 'PROCESSING'), 0) AS backlogProcessing,
+                        COALESCE(SUM(\`sync_status\` = 'FAILED'), 0) AS backlogFailed,
+                        MAX(CASE WHEN \`sync_status\` IN ('PENDING', 'PROCESSING', 'FAILED')
+                          THEN GREATEST(0, TIMESTAMPDIFF(SECOND, \`created_at\`, CURRENT_TIMESTAMP())) END) AS oldestBacklogSeconds
+                      FROM \`shuttle_orders\``,
+                params: []
             }
         };
         const sections = await Promise.all(Object.entries(queries).map(async ([name, query]) => {
             try {
                 const [rows] = await pool.execute(query.sql, query.params);
-                const counts = query.grouped
+                const counts = query.mapRows
+                    ? query.mapRows(rows)
+                    : query.grouped
                     ? Object.fromEntries(rows.map((row) => [row.groupKey, Number(row.groupCount)]))
                     : Object.fromEntries(Object.entries(rows[0])
                         .filter(([, value]) => value !== null && value !== undefined)
@@ -374,6 +460,27 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
         }
     });
 
+    router.get('/http-errors', async (req, res) => {
+        let filters;
+        try {
+            filters = parseRange(req.query, now());
+        } catch (error) {
+            return res.status(400).json({ error: error.message });
+        }
+        try {
+            const [rows] = await pool.execute(
+                `SELECT \`OccurredAt\`, \`CorrelationId\`, \`Method\`, \`StatusCode\`
+                 FROM \`AnalyticsHttpErrors\` WHERE \`OccurredAt\` >= ? AND \`OccurredAt\` < ?
+                 ORDER BY \`OccurredAt\` DESC, \`Id\` DESC LIMIT 100`,
+                [filters.start.slice(0, 19).replace('T', ' '), filters.endExclusive.slice(0, 19).replace('T', ' ')]
+            );
+            return res.json({ filters, rows, limit: 100 });
+        } catch (error) {
+            console.error('[ANALYTICS] HTTP error lookup failed:', error.message);
+            return res.status(503).json({ error: 'HTTP error data unavailable' });
+        }
+    });
+
     router.get('/stuck-outbox', async (req, res) => {
         if (Object.keys(req.query).length) return res.status(400).json({ error: 'Unsupported filter' });
         const tables = ['shuttle_orders', 'shuttle_operations_orders'];
@@ -424,6 +531,24 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
         } catch (error) {
             console.error('[ANALYTICS] Worker status failed:', error.message);
             return res.status(503).json({ error: 'Worker status unavailable' });
+        }
+    });
+
+    router.get('/worker-heartbeats', async (req, res) => {
+        if (Object.keys(req.query).length) return res.status(400).json({ error: 'Unsupported filter' });
+        try {
+            const [rows] = await pool.execute(
+                `SELECT \`InstanceId\`, \`WorkerKind\`, \`LastSeenAt\`,
+                        GREATEST(0, TIMESTAMPDIFF(SECOND, \`LastSeenAt\`, UTC_TIMESTAMP())) AS ageSeconds,
+                        \`LastSeenAt\` >= UTC_TIMESTAMP() - INTERVAL 90 SECOND AS fresh
+                 FROM \`AnalyticsWorkerHeartbeats\`
+                 WHERE \`LastSeenAt\` >= UTC_TIMESTAMP() - INTERVAL 30 DAY
+                 ORDER BY \`LastSeenAt\` DESC LIMIT 100`
+            );
+            return res.json({ rows, limit: 100 });
+        } catch (error) {
+            console.error('[ANALYTICS] Worker heartbeat lookup failed:', error.message);
+            return res.status(503).json({ error: 'Worker heartbeat data unavailable' });
         }
     });
 
