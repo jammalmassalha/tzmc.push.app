@@ -21,6 +21,7 @@ const { rateLimit } = require('express-rate-limit');
 const { Server: SocketIOServer } = require('socket.io');
 const { Worker } = require('node:worker_threads');
 const { createAuthorizedUserMiddleware } = require('./backend/middleware/authorized-user.middleware');
+const { saveLoginRegistration } = require('./backend/services/subscribe-registration');
 const { disableUsernameReset } = require('./backend/middleware/disabled-username-reset');
 const { parseTrustedInternalIps, createTrustedOrAuthorizedMiddleware, internalTokenAuthorized } = require('./backend/utils/trusted-internal-ip');
 const { resolveAuthorizedUser: resolveSessionAuthorizedUser } = require('./backend/utils/authorized-user-resolution');
@@ -1238,7 +1239,7 @@ const AUTH_CODE_SMS_DESTINATION_OVERRIDES = (() => {
     });
     return map;
 })();
-// Static-password test users: these users bypass SMS and sheet verification entirely.
+// Static-password test users: these users bypass SMS and verify using a fixed code.
 // Their OTP is a fixed code that never changes, making them suitable for Apple review accounts.
 // Configure via env: AUTH_CODE_STATIC_USERS=<review-phone>:<unique-six-digit-code>
 // Each entry is phone:code separated by commas.
@@ -3415,11 +3416,8 @@ function generateAuthCode() {
 }
 
 // ── Local auth-code fallback store ───────────────────────────────────────────
-// The Google Apps Script sheet write can time out (fetchWithRetry aborts after
-// its timeout window on cold Apps Script executions), which previously failed
-// the whole request-code call with "This operation was aborted" even though
-// the SMS was dispatched. Codes are always mirrored here (hashed, TTL-bound,
-// attempt-limited) so verification still succeeds when the sheet is slow/down.
+// The local mirror is hashed, TTL-bound, and attempt-limited; it is populated
+// after MySQL and Google Sheets confirm the registration and code write.
 const localAuthCodeStore = new Map(); // user -> { hash, salt, expiresAt, attemptsLeft }
 const AUTH_CODE_LOCAL_MAX_ATTEMPTS = 5;
 const AUTH_CODE_LOCAL_STORE_MAX_ENTRIES = 5000;
@@ -3624,61 +3622,16 @@ async function setAuthCodeOnSubscribeSheet(user, code) {
         throw new Error('Invalid verification code payload');
     }
 
-    // Static-password users have a fixed code — no sheet write needed.
-    if (AUTH_CODE_STATIC_USERS.has(normalizedUser)) {
-        return;
-    }
-
-    // Always mirror the code locally FIRST so a slow DB/sheet write can
-    // never invalidate the code the user is about to receive by SMS.
-    storeAuthCodeLocally(normalizedUser, normalizedCode);
-
-    // Primary store: the MySQL Subscribe table's `2FA` column — instant,
-    // no Google Apps Script round-trip.
-    let persistedInDb = false;
-    if (mysqlLogsService && typeof mysqlLogsService.setAuthCode === 'function') {
-        try {
-            persistedInDb = await mysqlLogsService.setAuthCode(
-                normalizedUser,
-                normalizedCode,
-                AUTH_CODE_TTL_SECONDS
-            );
-        } catch (error) {
-            console.warn(`[AUTH CODE] DB 2FA persistence failed for ***${normalizedUser.slice(-4)}: ${error && error.message ? error.message : error}`);
-        }
-    }
-
-    // Legacy sync: keep the Google Sheet updated WITHOUT blocking the response.
-    // The DB (and local mirror) are authoritative for verification.
-    void (async () => {
-        try {
-            const response = await fetchWithRetry(
-                GOOGLE_SHEET_URL,
-                {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        action: 'set_login_code',
-                        user: normalizedUser,
-                        code: normalizedCode,
-                        ttlSeconds: AUTH_CODE_TTL_SECONDS,
-                        token: AUTH_CODE_SHEET_TOKEN
-                    })
-                },
-                { timeoutMs: 15000, retries: 2, backoffMs: 600 }
-            );
-            if (!response.ok) {
-                throw new Error(`Failed to persist verification code (${response.status})`);
-            }
-            const payload = await response.json();
-            if (!payload || payload.result !== 'success') {
-                throw new Error(payload && payload.message ? payload.message : 'Sheet update failed');
-            }
-        } catch (error) {
-            const reason = error && error.message ? String(error.message) : 'unknown error';
-            console.warn(`[AUTH CODE] Background sheet sync failed for ***${normalizedUser.slice(-4)} (DB${persistedInDb ? '' : ' unavailable,'} local fallback in use): ${reason}`);
-        }
-    })();
+    await saveLoginRegistration({
+        mysqlLogsService,
+        user: normalizedUser,
+        code: normalizedCode,
+        ttlSeconds: AUTH_CODE_TTL_SECONDS,
+        fetchWithRetry,
+        sheetUrl: GOOGLE_SHEET_URL,
+        sheetToken: AUTH_CODE_SHEET_TOKEN,
+        storeLocally: storeAuthCodeLocally
+    });
 }
 
 async function verifyAuthCodeFromSubscribeSheet(user, code) {

@@ -97,6 +97,15 @@ Content-Type: application/json
 ```
 
 #### Request SMS Code
+
+The server creates a missing `Subscribe` record in MySQL with `Staus=0` and
+`ExeptionStatus=0`, without changing existing subscriber details. It also
+writes the login code to the Google Subscribe sheet before sending the SMS.
+Both writes must succeed; if the sheet write fails after the MySQL write, the
+MySQL record remains and a later request can retry. If
+`AUTH_CODE_REQUIRE_REGISTERED_USER=true`, the existing registration check
+still applies before a record is created.
+
 ```
 POST /auth/session/request-code
 Content-Type: application/json
