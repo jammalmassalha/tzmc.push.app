@@ -171,12 +171,13 @@ function registerAuthController(app, deps = {}) {
             return res.json({ authenticated: false, user: null });
         }
 
-        let isRestricted = false;
+        // Left out when the status cannot be read, so clients keep what they had.
+        let isRestricted;
         if (mysqlLogsService) {
             try {
                 const authResult = await mysqlLogsService.checkAuth(user);
-                if (authResult && authResult.isRestricted) {
-                    isRestricted = true;
+                if (authResult && authResult.status === 'success') {
+                    isRestricted = authResult.isRestricted === true;
                 }
             } catch (err) {
                 console.error('[AUTH SESSION] Error checking auth status:', err);

@@ -117,9 +117,11 @@ class ChatApiService {
   }
 
   /// Get cached session response, making API call if cache expired
-  Future<SessionResponse?> _getSessionResponseWithCache() async {
+  Future<SessionResponse?> _getSessionResponseWithCache({
+    bool forceRefresh = false,
+  }) async {
     // Return cached response if still valid
-    if (_isSessionCacheValid()) {
+    if (!forceRefresh && _isSessionCacheValid()) {
       return _cachedSessionResponse;
     }
 
@@ -131,7 +133,8 @@ class ChatApiService {
       );
 
       if (!response.isSuccessful) {
-        _client.clearCsrfToken();
+        // A failed status poll says nothing about the session itself.
+        if (!forceRefresh) _client.clearCsrfToken();
         return null;
       }
 
@@ -149,7 +152,7 @@ class ChatApiService {
         return null;
       }
     } catch (e) {
-      _client.clearCsrfToken();
+      if (!forceRefresh) _client.clearCsrfToken();
       return null;
     }
   }
@@ -190,9 +193,10 @@ class ChatApiService {
   }
 
   /// Get current session info (with isRestricted status)
-  Future<SessionResponse?> getSessionInfo() async {
+  Future<SessionResponse?> getSessionInfo({bool forceRefresh = false}) async {
     try {
-      final response = await _getSessionResponseWithCache();
+      final response =
+          await _getSessionResponseWithCache(forceRefresh: forceRefresh);
       final user = response?.user?.trim().toLowerCase();
       if (response?.authenticated == true && (user?.isNotEmpty ?? false)) {
         return response;

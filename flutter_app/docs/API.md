@@ -141,6 +141,11 @@ may only exchange direct messages with active secretaries:
 - Messages and pushes from non-secretaries are not delivered to the account.
 - If the access check cannot reach the database, the request returns `503`.
 
+Status changes apply without a new login. The server checks every request, and
+the app re-reads `/auth/session` every 60 seconds, on startup and on resume.
+`isRestricted` is omitted when the status cannot be determined; clients keep
+their current value.
+
 #### Verify SMS Code
 
 Before sending the code, the server queries `USER_DETAILS_URL` and updates the

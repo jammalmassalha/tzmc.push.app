@@ -5987,8 +5987,8 @@ io.on('connection', (socket) => {
     // Immediately check if the connected user is restricted and notify them
     if (mysqlLogsService) {
         mysqlLogsService.checkAuth(socketUser).then((authResult) => {
-            const isRestricted = authResult && authResult.isRestricted === true;
-            socket.emit('user:status_updated', { isRestricted });
+            if (!authResult || authResult.status !== 'success') return;
+            socket.emit('user:status_updated', { isRestricted: authResult.isRestricted === true });
         }).catch((err) => {
             console.error('[SOCKET] Error checking status for connected user:', socketUser, err);
         });
@@ -9578,7 +9578,8 @@ async function syncSubscribeSheetToDb() {
                 for (const username of websocketClients.keys()) {
                     try {
                         const authResult = await mysqlLogsService.checkAuth(username);
-                        const isRestricted = authResult && authResult.isRestricted === true;
+                        if (!authResult || authResult.status !== 'success') continue;
+                        const isRestricted = authResult.isRestricted === true;
                         const sockets = websocketClients.get(username);
                         if (sockets) {
                             for (const socket of sockets) {

@@ -114,3 +114,28 @@ test('OTP verification uses the saved status and does not issue a session on fai
     assert.equal((await res.json()).isRestricted, true);
     assert.deepEqual(calls, ['status', 'session', 'cookie']);
 });
+
+test('session status omits isRestricted when the account status cannot be read', async (t) => {
+    let authResult;
+    const app = express();
+    app.use((req, _res, next) => { req.authUser = user; next(); });
+    registerAuthController(app, {
+        normalizeUserCandidate: (value) => String(value || '').trim(),
+        mysqlLogsService: { checkAuth: async () => authResult },
+        AUTH_CODE_REQUEST_RATE_LIMIT_MAX_PER_IP: 10,
+        AUTH_CODE_VERIFY_RATE_LIMIT_MAX_PER_IP: 10,
+        AUTH_CODE_RATE_LIMIT_WINDOW_MS: 60000,
+        requireAuthorizedUser: () => (_req, _res, next) => next()
+    });
+    const server = await new Promise((resolve) => {
+        const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+    });
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+    const read = async (result) => {
+        authResult = result;
+        return (await fetch(`http://127.0.0.1:${server.address().port}/auth/session`)).json();
+    };
+    assert.equal((await read({ status: 'success', isRestricted: true })).isRestricted, true);
+    assert.equal((await read({ status: 'success' })).isRestricted, false);
+    assert.equal('isRestricted' in await read({ status: 'error', message: 'db down' }), false);
+});

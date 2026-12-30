@@ -39,8 +39,9 @@ import 'create_group_dialog.dart';
 import 'message_screen.dart';
 import 'new_chat_dialog.dart';
 
-/// How often a restricted account re-checks whether it has been approved.
-const Duration _kRestrictedStatusPollInterval = Duration(seconds: 20);
+/// How often the account's approval status is re-checked while the app is open.
+/// Kept modest because many users can share one IP against the server's limit.
+const Duration _kStatusPollInterval = Duration(seconds: 60);
 
 /// Main tab enumeration
 enum MainTab {
@@ -85,7 +86,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
   bool _canAccessItHelpdeskAgent = false;
   bool _canAccessAdminGroups = false;
   late bool _isDefaultLandingRequest;
-  Timer? _restrictedStatusPoll;
+  Timer? _statusPoll;
   List<MainTab> _visibleTabs = [
     MainTab.adminDashboard,
     MainTab.chats,
@@ -118,8 +119,12 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     if (ref.read(isUserRestrictedProvider)) {
       _recomputeVisibleTabs();
       _currentTab = MainTab.chats;
-      _startRestrictedStatusPoll();
     }
+    _statusPoll = Timer.periodic(
+      _kStatusPollInterval,
+      (_) => unawaited(_refreshAccountStatus()),
+    );
+    unawaited(_refreshAccountStatus());
     final startIndex = _visibleTabs.indexOf(_currentTab);
     _pageController = PageController(
       initialPage: startIndex < 0 ? 0 : startIndex,
@@ -136,11 +141,6 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
   /// only contained the chats tab. A newly restricted user is moved back to
   /// the chat list, closing any module that is open on top of it.
   void _handleRestrictionChanged(bool isRestricted) {
-    if (isRestricted) {
-      _startRestrictedStatusPoll();
-    } else {
-      _restrictedStatusPoll?.cancel();
-    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (isRestricted) {
@@ -151,19 +151,19 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     });
   }
 
-  void _startRestrictedStatusPoll() {
-    _restrictedStatusPoll?.cancel();
-    _restrictedStatusPoll = Timer.periodic(_kRestrictedStatusPollInterval, (_) async {
-      try {
-        final session = await ref.read(chatApiServiceProvider).getSessionInfo();
-        if (!mounted || session == null) return;
-        ref
-            .read(authStateProvider.notifier)
-            .updateUserRestrictedStatus(session.isRestricted ?? false);
-      } catch (_) {
-        // Offline / transient failure — the next tick retries.
-      }
-    });
+  Future<void> _refreshAccountStatus() async {
+    try {
+      final session = await ref
+          .read(chatApiServiceProvider)
+          .getSessionInfo(forceRefresh: true);
+      final isRestricted = session?.isRestricted;
+      if (!mounted || isRestricted == null) return;
+      ref
+          .read(authStateProvider.notifier)
+          .updateUserRestrictedStatus(isRestricted);
+    } catch (_) {
+      // Offline / transient failure — the next tick retries.
+    }
   }
 
   /// Called when the app returns to the foreground.
@@ -194,6 +194,9 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
    // the app was backgrounded.
    final user = ref.read(currentUserProvider);
    if (user != null) {
+     // Timers are suspended in the background, so check the status right away.
+     unawaited(_refreshAccountStatus());
+
      // PHASE 5: Reconnect the realtime transport in case socket/SSE dropped while the
      // app was in the background. Auto-reconnect is disabled in socket.io so
      // we need to trigger it explicitly on every resume.
@@ -279,7 +282,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
 
   @override
   void dispose() {
-    _restrictedStatusPoll?.cancel();
+    _statusPoll?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _pageController.dispose();
     super.dispose();
