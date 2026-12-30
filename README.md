@@ -156,6 +156,10 @@ request. An unavailable audit store denies access.
 Live dashboards also receive a payload-free Socket.IO invalidation every
 30 seconds when connected. Each fanout rechecks the allowlist, account
 restriction and original socket session; polling remains the fallback.
+The optional MySQL integration test runs when `ANALYTICS_TEST_MYSQL_URL` points
+to a disposable test database; it creates connection-scoped temporary tables.
+For a local Unix socket, also set `ANALYTICS_TEST_MYSQL_SOCKET`. Without the URL,
+the test is skipped.
 
 The `/api/admin/dashboard/summary`, `/timeseries`, `/breakdowns`,
 `/message-heatmap`, `/failed-resets`, `/stuck-outbox`, `/workers`, `/worker-heartbeats`, `/user-activity`, `/http-errors` and
