@@ -133,6 +133,16 @@ Copy `backend/.env.example` to `.env` in the project root. Required variables:
 
 Optional variables: `REDIS_URL`, `LOGS_BACKUP_SHEET_URL`, `SHUTTLE_USER_ORDERS_URL`, `WEBHOOK_REGISTRY_JSON`.
 
+The experimental backend analytics summary requires applying
+`backend/migrations/06-analytics-audit.sql` before use. `ANALYTICS_ADMIN_USER_IDS`
+is a comma-separated allowlist; if unset it defaults to `0546799693,0505203520`
+(an empty value denies everyone). The `/api/admin/dashboard/summary` endpoint
+requires a valid session, writes an audit record before each query, and accepts
+`range=today|7d|30d|custom` with `start` and `end` dates (`YYYY-MM-DD`) for
+custom ranges. Ranges use UTC and an inclusive end date. Registration timestamps
+are interpreted as UTC; status counts are current, not historical snapshots.
+This endpoint is a partial foundation, not the complete dashboard or telemetry.
+
 `CORS_ALLOWED_ORIGINS` is a comma-separated list of exact browser origins
 allowed to call the API with credentials. It defaults to the TZMC web app
 domains. Keep it separate from `ALLOWED_HOSTS`: the latter validates incoming

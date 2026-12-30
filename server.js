@@ -5923,6 +5923,13 @@ app.use((req, res, next) => {
     return next();
 });
 
+const { createAnalyticsDashboardRouter } = require('./backend/routes/analytics-dashboard.routes');
+app.use(['/api/admin/dashboard', '/notify/api/admin/dashboard'], createAnalyticsDashboardRouter({
+    pool: mysqlLogsService.pool,
+    adminUserIds: process.env.ANALYTICS_ADMIN_USER_IDS,
+    restrictedGate: restrictedAccess.gate
+}));
+
 app.use(restrictedAccess.gate);
 
 const io = new SocketIOServer(httpServer, {
