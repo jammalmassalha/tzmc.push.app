@@ -3341,8 +3341,9 @@ export class MysqlLogsService {
 
   /**
    * Returns the subset of `users` limited to secretary chat: directory status 0,
-   * no exception, and not an active secretary. Throws on database errors so that
-   * access checks fail closed.
+   * no exception, and not an active secretary. Throws if subscriber statuses
+   * cannot be read. If only `Secretaries` cannot be read, nobody is exempted:
+   * users stay restricted but can still sign in.
    */
   async findRestrictedUsers(users: string[]): Promise<Set<string>> {
     const candidates = Array.from(new Set(users.map((u) => toTrimmedString(u)).filter(Boolean)));
@@ -3363,9 +3364,14 @@ export class MysqlLogsService {
     if (!restricted.size) return new Set();
 
     await this.ensureSecretariesTable();
-    const [secretaries] = await this.pool.query<RowDataPacket[]>(
-      'SELECT `PhoneNumber` FROM `Secretaries` WHERE `Status` = 1'
-    );
+    let secretaries: RowDataPacket[] = [];
+    try {
+      [secretaries] = await this.pool.query<RowDataPacket[]>(
+        'SELECT `PhoneNumber` FROM `Secretaries` WHERE `Status` = 1'
+      );
+    } catch (err: unknown) {
+      console.error('[MYSQL] findRestrictedUsers Secretaries error:', (err as { message?: string }).message);
+    }
     const secretaryPhones = new Set((secretaries || []).map((row) => normalizePhone(row.PhoneNumber)));
     return new Set(candidates.filter(
       (user) => restricted.has(user.toLowerCase()) && !secretaryPhones.has(normalizePhone(user))

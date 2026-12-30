@@ -394,6 +394,7 @@ function registerAuthController(app, deps = {}) {
 
                 const authResult = await mysqlLogsService.checkAuth(requestedUser);
                 if (!authResult || authResult.status !== 'success') {
+                    console.error('[AUTH CODE] checkAuth rejected login:', authResult && authResult.message);
                     throw new Error('Unable to verify subscriber status');
                 }
                 const isRestricted = authResult.isRestricted === true;

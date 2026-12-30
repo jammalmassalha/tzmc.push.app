@@ -94,3 +94,19 @@ test('access checks fail closed when the database is unavailable', async () => {
     assert.equal(outcome.status, 503);
     assert.equal(outcome.passed, false);
 });
+
+test('a failing Secretaries lookup keeps outsiders restricted but lets them sign in', async () => {
+    const { MysqlLogsService } = require('../dist/services/mysql-logs.service');
+    const service = Object.create(MysqlLogsService.prototype);
+    service.ensureSubscribeTable = async () => {};
+    service.ensureSecretariesTable = async () => {};
+    service.pool = {
+        async query(sql) {
+            if (sql.includes('`Secretaries`')) throw new Error('no such table');
+            return [[{ User: OUTSIDER, FullName: '', Staus: '0', ExeptionStatus: '0' }]];
+        }
+    };
+    const result = await service.checkAuth(OUTSIDER);
+    assert.equal(result.status, 'success');
+    assert.equal(result.isRestricted, true);
+});
