@@ -99,7 +99,8 @@ Content-Type: application/json
 #### Request SMS Code
 
 The server creates a missing `Subscribe` record in MySQL with `Staus=0` and
-`ExeptionStatus=0`, without changing existing subscriber details. It also
+`ExeptionStatus=0`, without changing existing subscriber details. It checks
+the employee directory and updates the record before sending a code. It also
 writes the login code to the Google Subscribe sheet before sending the SMS.
 Both writes must succeed; if the sheet write fails after the MySQL write, the
 MySQL record remains and a later request can retry. If
@@ -128,13 +129,12 @@ Content-Type: application/json
 
 #### Verify SMS Code
 
-After a valid code the server queries `USER_DETAILS_URL` and updates the
-subscriber's `Staus`, `FullName`, `YearOfBirth`, `UserName`, and `EmployeeID`
-before issuing a session. The response's picture fields are not written by this
+Before sending the code, the server queries `USER_DETAILS_URL` and updates the
+subscriber's `Staus`, `FullName`, `YearOfBirth`, `UserName`, and `EmployeeID`.
+After a valid code it checks the saved status before issuing a session. The response's picture fields are not written by this
 server. Directory-managed fields are not overwritten by later Subscribe sheet
 syncs; `ExeptionStatus` remains independent. If the directory is unavailable,
-invalid, or the database update fails, no session is issued and the user must
-request a new code. The Node SQL API `/user-details` implementation may itself
+invalid, or the database update fails, no code is sent. The Node SQL API `/user-details` implementation may itself
 attempt a photo upload. Configure `USER_DETAILS_URL` to use a protected network
 and preferably HTTPS.
 If `USER_DETAILS_URL` is unset, the server uses the configured installation's

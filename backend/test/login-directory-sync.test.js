@@ -64,9 +64,9 @@ test('invalid or unavailable directory response never changes the database', asy
     await assert.rejects(syncLoginDirectory(harness(found, { affectedRows: 0 }).args), /Subscriber not found/);
 });
 
-test('OTP verification syncs directory before session; invalid codes do not query directory', async (t) => {
+test('OTP verification uses the saved status and does not issue a session on failure', async (t) => {
     let otpValid = true;
-    let directoryFails = false;
+    let statusFails = false;
     const calls = [];
     const app = express();
     app.use(express.json());
@@ -83,11 +83,11 @@ test('OTP verification syncs directory before session; invalid codes do not quer
         AUTH_CODE_VERIFY_RATE_LIMIT_MAX_PER_USER: 10,
         AUTH_CODE_RATE_LIMIT_WINDOW_MS: 60000,
         verifyAuthCodeFromSubscribeSheet: async () => otpValid,
-        syncLoginDirectory: async () => {
-            calls.push('directory');
-            if (directoryFails) throw new Error('directory unavailable');
-        },
-        mysqlLogsService: { checkAuth: async () => ({ status: 'success', isRestricted: true }) },
+        mysqlLogsService: { checkAuth: async () => {
+            calls.push('status');
+            if (statusFails) throw new Error('database unavailable');
+            return { status: 'success', isRestricted: true };
+        } },
         createSessionToken: () => { calls.push('session'); return { token: 'test', expiresAt: 1, csrfToken: 'test' }; },
         setSessionCookie: () => { calls.push('cookie'); },
         requireAuthorizedUser: () => (_req, _res, next) => next()
@@ -104,13 +104,13 @@ test('OTP verification syncs directory before session; invalid codes do not quer
     assert.equal((await post()).status, 401);
     assert.deepEqual(calls, []);
     otpValid = true;
-    directoryFails = true;
+    statusFails = true;
     assert.equal((await post()).status, 502);
-    assert.deepEqual(calls, ['directory']);
+    assert.deepEqual(calls, ['status']);
     calls.length = 0;
-    directoryFails = false;
+    statusFails = false;
     const res = await post();
     assert.equal(res.status, 200);
     assert.equal((await res.json()).isRestricted, true);
-    assert.deepEqual(calls, ['directory', 'session', 'cookie']);
+    assert.deepEqual(calls, ['status', 'session', 'cookie']);
 });

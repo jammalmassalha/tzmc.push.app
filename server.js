@@ -21,7 +21,7 @@ const { rateLimit } = require('express-rate-limit');
 const { Server: SocketIOServer } = require('socket.io');
 const { Worker } = require('node:worker_threads');
 const { createAuthorizedUserMiddleware } = require('./backend/middleware/authorized-user.middleware');
-const { saveLoginRegistration } = require('./backend/services/subscribe-registration');
+const { ensureSubscriberInMysql, saveLoginRegistration } = require('./backend/services/subscribe-registration');
 const { syncLoginDirectory } = require('./backend/services/login-directory-sync');
 const { disableUsernameReset } = require('./backend/middleware/disabled-username-reset');
 const { parseTrustedInternalIps, createTrustedOrAuthorizedMiddleware, internalTokenAuthorized } = require('./backend/utils/trusted-internal-ip');
@@ -6131,12 +6131,15 @@ registerAuthController(app, {
     authCodeVerifyRateLimitByUser,
     AUTH_CODE_VERIFY_RATE_LIMIT_MAX_PER_USER,
     verifyAuthCodeFromSubscribeSheet,
-    syncLoginDirectory: (user) => syncLoginDirectory({
-        user,
-        mysqlLogsService,
-        fetchWithRetry,
-        directoryUrl: String(process.env.USER_DETAILS_URL || 'http://10.221.120.110:3000/user-details').trim()
-    }),
+    prepareLoginDirectory: async (user) => {
+        await ensureSubscriberInMysql(mysqlLogsService, user);
+        await syncLoginDirectory({
+            user,
+            mysqlLogsService,
+            fetchWithRetry,
+            directoryUrl: String(process.env.USER_DETAILS_URL || 'http://10.221.120.110:3000/user-details').trim()
+        });
+    },
     createSessionToken,
     setSessionCookie,
     upsertLocalDeviceSubscriptionsFromRegistration,

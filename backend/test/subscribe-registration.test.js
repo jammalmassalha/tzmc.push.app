@@ -95,6 +95,7 @@ test('request-code sends SMS only after both registration writes succeed', async
         AUTH_CODE_VERIFY_RATE_LIMIT_MAX_PER_IP: 10,
         AUTH_CODE_RATE_LIMIT_WINDOW_MS: 60000,
         generateAuthCode: () => registration.code,
+        prepareLoginDirectory: async () => { events.push('directory'); },
         setAuthCodeOnSubscribeSheet: () => saveLoginRegistration(registration),
         sendAuthCodeSms: async () => { events.push('sms'); },
         AUTH_CODE_TTL_SECONDS: 300,
@@ -110,7 +111,7 @@ test('request-code sends SMS only after both registration writes succeed', async
         body: JSON.stringify({ user: registration.user })
     });
     assert.equal(response.status, 200);
-    assert.deepEqual(events, ['database', 'code', 'sheet', 'local', 'sms']);
+    assert.deepEqual(events, ['directory', 'database', 'code', 'sheet', 'local', 'sms']);
 
     events.length = 0;
     registration.fetchWithRetry = async () => ({ ok: false, status: 503 });
@@ -121,4 +122,34 @@ test('request-code sends SMS only after both registration writes succeed', async
     });
     assert.equal(failedResponse.status, 502);
     assert.ok(!events.includes('sms'));
+});
+
+test('directory failure prevents registration code and SMS', async (t) => {
+    const app = express();
+    app.use(express.json());
+    const events = [];
+    registerAuthController(app, {
+        normalizeUserCandidate: (value) => String(value || '').trim(),
+        SESSION_USER_PATTERN: /^05\d{8}$/,
+        ensureRegistrationFlowOnly: () => ({ ok: true }),
+        consumeRateLimitEntry: () => ({ allowed: true }),
+        AUTH_CODE_REQUEST_RATE_LIMIT_MAX_PER_IP: 10,
+        AUTH_CODE_VERIFY_RATE_LIMIT_MAX_PER_IP: 10,
+        AUTH_CODE_RATE_LIMIT_WINDOW_MS: 60000,
+        prepareLoginDirectory: async () => { throw new Error('directory unavailable'); },
+        generateAuthCode: () => { events.push('generate'); return '123456'; },
+        setAuthCodeOnSubscribeSheet: async () => { events.push('store'); },
+        sendAuthCodeSms: async () => { events.push('sms'); },
+        requireAuthorizedUser: () => (_req, _res, next) => next()
+    });
+    const server = await new Promise((resolve) => {
+        const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+    });
+    t.after(() => new Promise((resolve, reject) => server.close((err) => err ? reject(err) : resolve())));
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/auth/session/request-code`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user: '0500000000' })
+    });
+    assert.equal(response.status, 502);
+    assert.deepEqual(events, []);
 });

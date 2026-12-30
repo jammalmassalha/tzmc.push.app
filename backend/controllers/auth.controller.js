@@ -41,7 +41,7 @@ function registerAuthController(app, deps = {}) {
         authCodeVerifyRateLimitByUser,
         AUTH_CODE_VERIFY_RATE_LIMIT_MAX_PER_USER,
         verifyAuthCodeFromSubscribeSheet,
-        syncLoginDirectory,
+        prepareLoginDirectory,
         createSessionToken,
         setSessionCookie,
         upsertLocalDeviceSubscriptionsFromRegistration,
@@ -289,6 +289,7 @@ function registerAuthController(app, deps = {}) {
                     }
                 }
 
+                await prepareLoginDirectory(requestedUser);
                 const verificationCode = generateAuthCode();
                 await setAuthCodeOnSubscribeSheet(requestedUser, verificationCode);
                 await sendAuthCodeSms(requestedUser, verificationCode);
@@ -391,7 +392,6 @@ function registerAuthController(app, deps = {}) {
                     return res.status(401).json({ status: 'error', message: 'Invalid verification code' });
                 }
 
-                await syncLoginDirectory(requestedUser);
                 const authResult = await mysqlLogsService.checkAuth(requestedUser);
                 if (!authResult || authResult.status !== 'success') {
                     throw new Error('Unable to verify subscriber status');
