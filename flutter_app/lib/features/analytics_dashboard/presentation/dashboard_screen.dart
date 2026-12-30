@@ -145,6 +145,15 @@ class _AnalyticsDashboardScreenState
         'בניסיון חוזר בדיווחים עדכניים',
         'إعادة المحاولة في التقارير الحديثة',
       ),
+      'streamConsumers': ('Consumers', 'צרכנים', 'المستهلكون'),
+      'streamPending': ('Pending acknowledgements', 'ממתינות לאישור', 'بانتظار الإقرار'),
+      'streamLag': ('Undelivered stream entries', 'רשומות זרם שטרם נמסרו', 'عناصر الدفق غير المسلّمة'),
+      'fcmQueueWaiting': ('Waiting jobs', 'משימות ממתינות', 'المهام المنتظرة'),
+      'fcmQueuePaused': ('Paused jobs', 'משימות מושהות', 'المهام الموقوفة'),
+      'fcmQueueActive': ('Active jobs', 'משימות פעילות', 'المهام النشطة'),
+      'fcmQueueDelayed': ('Delayed jobs (including retries)', 'משימות מושהות בזמן (כולל ניסיונות חוזרים)', 'المهام المؤجلة (تشمل إعادة المحاولة)'),
+      'fcmQueueFailed': ('Retained failed jobs', 'משימות כושלות שנשמרו', 'المهام الفاشلة المحتفظ بها'),
+      'fcmQueuePrioritized': ('Prioritized jobs', 'משימות בעדיפות', 'المهام ذات الأولوية'),
       'fcmAccepted': (
         'FCM accepted attempts',
         'ניסיונות FCM שהתקבלו',
@@ -696,6 +705,14 @@ class _AnalyticsDashboardScreenState
                   'ניסיונות דחיפה (התקבלו, לא בהכרח נמסרו)',
                   'محاولات الدفع (مقبولة، لا تعني التسليم)',
                 ),
+              ),
+              (
+                'workerStream',
+                _text('Worker stream (current snapshot)', 'זרם עובדים (מצב נוכחי)', 'دفق العمال (الحالة الحالية)'),
+              ),
+              (
+                'fcmQueue',
+                _text('FCM queue (current snapshot)', 'תור FCM (מצב נוכחי)', 'قائمة FCM (الحالة الحالية)'),
               ),
               (
                 'pushClientEvents',

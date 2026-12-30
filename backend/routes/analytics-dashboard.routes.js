@@ -35,7 +35,7 @@ function parseRange(query, now = new Date()) {
     return { range, start: new Date(start).toISOString(), endExclusive: new Date(end).toISOString() };
 }
 
-function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, workerStatus, helpdeskSlaPolicy, now = () => new Date() }) {
+function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, workerStatus, workerRedisSnapshot, helpdeskSlaPolicy, now = () => new Date() }) {
     const isAdminUser = createAnalyticsAdminChecker(adminUserIds);
     const router = express.Router();
 
@@ -453,7 +453,15 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                 return [name, { available: false }];
             }
         }));
-        return res.json({ filters, sections: Object.fromEntries(sections) });
+        let workerRedis = { workerStream: { available: false }, fcmQueue: { available: false } };
+        if (workerRedisSnapshot) {
+            try {
+                workerRedis = await workerRedisSnapshot();
+            } catch (error) {
+                console.error('[ANALYTICS] Worker Redis snapshot failed:', error.message);
+            }
+        }
+        return res.json({ filters, sections: { ...Object.fromEntries(sections), ...workerRedis } });
     });
 
     router.get('/audit/export', async (req, res) => {

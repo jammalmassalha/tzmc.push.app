@@ -119,6 +119,7 @@ void main() {
                     'read': 1,
                     'unread': 2,
                   },
+                  'workerStream': {'streamLag': 7},
                 },
                 );
               },
@@ -158,6 +159,12 @@ void main() {
         find.text('Messages sent: 3  ·  Delivered records: 2'),
         findsOneWidget,
       );
+      await tester.scrollUntilVisible(
+        find.text('Worker stream (current snapshot)'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Undelivered stream entries: 7'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
   }

@@ -247,6 +247,14 @@ writes, or duplicated after ambiguous retries.
 Password-reset pending-past-expiry counts are a snapshot of still-stored,
 incomplete requests; cleanup can delete expired rows, and this is not proof
 that a user abandoned the flow.
+To show live async-worker Redis metrics, set `ANALYTICS_WORKER_REDIS_URL` to
+the Redis instance used by those workers. It may differ from `REDIS_URL`.
+The dashboard reads only the `message-events` / `websocket-group` stream and
+the default `bull:fcm-notifications` queue. Missing Redis, group or queue is
+shown as unavailable; stream lag is omitted when Redis cannot determine it.
+Queue counts are current snapshots, not period totals. Delayed jobs can include
+scheduled jobs as well as retries, and retained failed jobs depend on queue
+cleanup. No message content, tokens or job payloads are read.
 The standalone FCM and WebSocket worker scripts report process heartbeats
 every 30 seconds; reports are considered fresh for 90 seconds. A heartbeat
 does not prove a worker is processing jobs. The dashboard lists at most 100

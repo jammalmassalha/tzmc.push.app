@@ -160,6 +160,7 @@ test('breakdowns distinguish missing telemetry from zero and use selected period
     assert.equal(body.sections.helpdeskResolution.counts.resolutionP90Seconds, 120);
     assert.equal(body.sections.messages.counts.direct, 3);
     assert.equal(body.sections.helpdeskSla.available, false);
+    assert.equal(body.sections.workerStream.available, false);
     assert.equal(body.sections.uploadScans.counts.scanPassPercent, 75);
     assert.equal(body.sections.uploadScans.counts.scanRejectedPercent, 25);
     assert.equal(body.sections.pushAttempts.counts.fcmAccepted, 4);
@@ -171,6 +172,22 @@ test('breakdowns distinguish missing telemetry from zero and use selected period
     const message = calls.find((call) => call.sql.includes('MessageActivities'));
     assert.deepEqual(message.params, [Date.parse('2026-12-24T00:00:00Z'), Date.parse('2026-12-31T00:00:00Z')]);
     assert.deepEqual(calls.find((call) => call.sql.includes('AnalyticsClientActivity')).params, ['2026-12-24', '2026-12-31']);
+});
+
+test('worker Redis snapshots require an authorized audited request', async (t) => {
+    let reads = 0;
+    const { request, calls } = await setup(t, {
+        workerRedisSnapshot: async () => {
+            reads++;
+            return { workerStream: { available: true, counts: { streamLag: 5 } }, fcmQueue: { available: false } };
+        }
+    });
+    assert.equal((await request('/breakdowns', '0500000000')).status, 403);
+    assert.equal(reads, 0);
+    const response = await request('/breakdowns', '0546799693');
+    assert.equal((await response.json()).sections.workerStream.counts.streamLag, 5);
+    assert.equal(reads, 1);
+    assert.equal(calls.filter((call) => call.sql.includes('AnalyticsDashboardAudit')).length, 2);
 });
 
 test('configured helpdesk SLA uses explicit policy and selected cohort', async (t) => {

@@ -66,7 +66,8 @@ describe('analytics access', () => {
           passwordReset: { available: true, counts: {
             requested: 3, birthYearVerified: 2, smsVerified: 1, encrypted: 1, adSuccess: 1
           } },
-          messages: { available: true, counts: { sent: 3, delivered: 2, read: 1, unread: 2 } }
+          messages: { available: true, counts: { sent: 3, delivered: 2, read: 1, unread: 2 } },
+          workerStream: { available: true, counts: { streamLag: 7 } }
         } };
       return new Response(JSON.stringify(body));
     });
@@ -89,6 +90,7 @@ describe('analytics access', () => {
     expect(fixture.nativeElement.querySelector('.message-chart').getAttribute('aria-label')).toContain('קריאות: 1');
     expect(fixture.nativeElement.textContent).toContain('-2 לעומת התקופה הקודמת');
     expect(fixture.nativeElement.textContent).toContain('נרשמו היום (UTC)');
+    expect(fixture.nativeElement.textContent).toContain('רשומות זרם שטרם נמסרו');
     fixture.componentInstance.detailKind.set('failed-resets');
     await fixture.componentInstance.loadDetail();
     fixture.detectChanges();

@@ -5937,7 +5937,9 @@ app.use((req, res, next) => {
 const { createAnalyticsDashboardRouter } = require('./backend/routes/analytics-dashboard.routes');
 const { createAnalyticsRestrictionChecker } = require('./backend/services/analytics-access');
 const { parseHelpdeskSlaPolicy } = require('./backend/services/analytics-helpdesk-sla');
+const { createWorkerRedisSnapshot } = require('./backend/services/analytics-worker-redis');
 const analyticsIsRestricted = createAnalyticsRestrictionChecker(mysqlLogsService);
+const analyticsWorkerRedisSnapshot = createWorkerRedisSnapshot(process.env.ANALYTICS_WORKER_REDIS_URL);
 let helpdeskSlaPolicy = null;
 try {
     helpdeskSlaPolicy = parseHelpdeskSlaPolicy(
@@ -5951,6 +5953,7 @@ app.use(['/api/admin/dashboard', '/notify/api/admin/dashboard'], createAnalytics
     pool: mysqlLogsService.pool,
     adminUserIds: process.env.ANALYTICS_ADMIN_USER_IDS,
     isRestricted: analyticsIsRestricted,
+    workerRedisSnapshot: analyticsWorkerRedisSnapshot,
     helpdeskSlaPolicy,
     workerStatus: () => ({
         shuttle: require('./backend/workers/shuttle-sheet-sync.worker').getShuttleSyncWorkerStatus(),
