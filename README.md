@@ -273,7 +273,8 @@ shown as unavailable; stream lag is omitted when Redis cannot determine it.
 Queue counts are current snapshots, not period totals. Delayed jobs can include
 scheduled jobs as well as retries, and retained failed jobs depend on queue
 cleanup. No message content, tokens or job payloads are read.
-The standalone FCM and WebSocket worker scripts report process heartbeats
+The standalone FCM and WebSocket worker scripts and the worker manager
+(when a database pool is configured) report process heartbeats
 every 30 seconds; reports are considered fresh for 90 seconds. A heartbeat
 does not prove a worker is processing jobs. The dashboard lists at most 100
 instances seen in the last 30 days; old database rows are not automatically
