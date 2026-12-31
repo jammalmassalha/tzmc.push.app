@@ -676,6 +676,7 @@ export class AnalyticsDashboardComponent implements OnInit, OnDestroy {
       adLatencySamples: 'דגימות זמן AD מוצלחות', avgAdLatencySeconds: 'משך ממוצע עד השלמת AD (שניות)',
       pending: 'ממתינות', processing: 'בטיפול', failed: 'נכשלו', synced: 'סונכרנו',
       operationsOrders: 'הזמנות תפעול שנרשמו', operationsPending: 'ממתינות לסנכרון',
+      operationsBookingRequests: 'בקשות הזמנה שנרשמו', operationsCancelRequests: 'בקשות ביטול שנרשמו',
       operationsProcessing: 'בטיפול סנכרון', operationsFailed: 'סנכרון נכשל', operationsSynced: 'סונכרנו',
       operationsSyncSamples: 'הזמנות מסונכרנות עם תזמון', operationsAvgSyncSeconds: 'זמן סנכרון ממוצע (שניות)',
       operationsBacklogPending: 'ממתינות כעת', operationsBacklogProcessing: 'בטיפול כעת',

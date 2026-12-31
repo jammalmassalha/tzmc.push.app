@@ -458,6 +458,8 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
             },
             shuttleOperations: {
                 sql: `SELECT COUNT(*) AS operationsOrders,
+                        COALESCE(SUM(TRIM(\`status\`) = ?), 0) AS operationsBookingRequests,
+                        COALESCE(SUM(TRIM(\`status\`) = ?), 0) AS operationsCancelRequests,
                         COALESCE(SUM(\`sync_status\` = 'PENDING'), 0) AS operationsPending,
                         COALESCE(SUM(\`sync_status\` = 'PROCESSING'), 0) AS operationsProcessing,
                         COALESCE(SUM(\`sync_status\` = 'FAILED'), 0) AS operationsFailed,
@@ -466,7 +468,7 @@ function createAnalyticsDashboardRouter({ pool, adminUserIds, isRestricted, work
                         ROUND(AVG(CASE WHEN \`sync_status\` = 'SYNCED' AND \`synced_at\` >= \`created_at\`
                           THEN TIMESTAMPDIFF(SECOND, \`created_at\`, \`synced_at\`) END)) AS operationsAvgSyncSeconds
                       FROM \`shuttle_operations_orders\` WHERE \`created_at\` >= ? AND \`created_at\` < ?`,
-                params: [start, end]
+                params: ['פעיל активный', 'ביטול נסיעה отмена поезд', start, end]
             },
             shuttleOperationsBacklog: {
                 sql: `SELECT COALESCE(SUM(\`sync_status\` = 'PENDING'), 0) AS operationsBacklogPending,

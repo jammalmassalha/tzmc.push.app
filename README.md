@@ -227,6 +227,11 @@ rounded percentage; it is omitted when MAU is zero.
 Shuttle sync latency is the mean creation-to-sync time for successfully synced
 orders created in the selected range. Backlog counts and oldest age are current
 snapshots across all orders, not historical values for the selected range.
+Recorded shuttle operation booking and cancellation submissions count the
+standard status values sent by the current clients in the selected period. They
+are submission counts, not unique bookings or confirmed cancellations:
+retries may be counted more than once, other status values are excluded, and
+the optional database backup can miss submissions accepted by Google Sheets.
 Helpdesk timing percentiles use nearest-rank p50/p90 for tickets created in the
 selected period. First-note timing uses the first note by someone other than
 the creator; it is a proxy, not necessarily the first response in another

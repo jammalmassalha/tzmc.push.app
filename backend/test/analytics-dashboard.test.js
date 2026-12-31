@@ -57,7 +57,8 @@ async function setup(t, options = {}) {
                 return [[{ operationsBacklogPending: 2, operationsBacklogProcessing: 0, operationsBacklogFailed: 1, operationsOldestBacklogSeconds: 30 }]];
             }
             if (sql.includes('shuttle_operations_orders')) {
-                return [[{ operationsOrders: 3, operationsPending: 1, operationsProcessing: 0, operationsFailed: 1,
+                return [[{ operationsOrders: 3, operationsBookingRequests: 2, operationsCancelRequests: 1,
+                    operationsPending: 1, operationsProcessing: 0, operationsFailed: 1,
                     operationsSynced: 1, operationsSyncSamples: 1, operationsAvgSyncSeconds: 20 }]];
             }
             if (sql.includes('shuttle_orders') && sql.includes('backlogPending')) {
@@ -164,6 +165,8 @@ test('breakdowns distinguish missing telemetry from zero and use selected period
     assert.equal(body.sections.shuttleBacklog.counts.oldestBacklogSeconds, 60);
     assert.equal(body.sections.shuttle.counts.avgSyncLagSeconds, 5);
     assert.equal(body.sections.shuttleOperations.counts.operationsOrders, 3);
+    assert.equal(body.sections.shuttleOperations.counts.operationsBookingRequests, 2);
+    assert.equal(body.sections.shuttleOperations.counts.operationsCancelRequests, 1);
     assert.equal(body.sections.shuttleOperations.counts.operationsAvgSyncSeconds, 20);
     assert.equal(body.sections.shuttleOperationsBacklog.counts.operationsOldestBacklogSeconds, 30);
     assert.equal(body.sections.helpdeskFirstNote.counts.firstNoteP50Seconds, 30);
@@ -185,7 +188,7 @@ test('breakdowns distinguish missing telemetry from zero and use selected period
     assert.deepEqual(message.params, [Date.parse('2026-12-24T00:00:00Z'), Date.parse('2026-12-31T00:00:00Z')]);
     assert.deepEqual(calls.find((call) => call.sql.includes('AnalyticsClientActivity')).params, ['2026-12-24', '2026-12-31']);
     assert.deepEqual(calls.find((call) => call.sql.includes('AS operationsOrders')).params,
-        ['2026-12-24 00:00:00', '2026-12-31 00:00:00']);
+        ['פעיל активный', 'ביטול נסיעה отмена поезд', '2026-12-24 00:00:00', '2026-12-31 00:00:00']);
     assert.deepEqual(calls.find((call) => call.sql.includes('AS operationsBacklogPending')).params, []);
 });
 

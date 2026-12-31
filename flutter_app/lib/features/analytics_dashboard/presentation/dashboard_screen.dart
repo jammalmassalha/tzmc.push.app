@@ -110,6 +110,8 @@ class _AnalyticsDashboardScreenState
       'backlogFailed': ('Failed now', 'נכשלו כעת', 'الفاشلة الآن'),
       'oldestBacklogSeconds': ('Oldest backlog age (seconds)', 'גיל התור הישן ביותר (שניות)', 'عمر أقدم طلب (ثوان)'),
       'operationsOrders': ('Recorded operation orders', 'הזמנות תפעול שנרשמו', 'طلبات التشغيل المسجلة'),
+      'operationsBookingRequests': ('Recorded booking submissions', 'בקשות הזמנה שנרשמו', 'طلبات الحجز المسجلة'),
+      'operationsCancelRequests': ('Recorded cancellation submissions', 'בקשות ביטול שנרשמו', 'طلبات الإلغاء المسجلة'),
       'operationsPending': ('Pending sync', 'ממתינות לסנכרון', 'بانتظار المزامنة'),
       'operationsProcessing': ('Syncing', 'בטיפול סנכרון', 'قيد المزامنة'),
       'operationsFailed': ('Sync failed', 'סנכרון נכשל', 'فشلت المزامنة'),
