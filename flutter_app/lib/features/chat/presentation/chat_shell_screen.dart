@@ -1575,7 +1575,8 @@ IconData _defaultDashboardModuleIcon(String key) {
     case 'chats':
       return Icons.chat_bubble_outline;
     case 'analytics':
-      return Icons.insights_outlined;
+      // Already in older tree-shaken icon fonts that browsers may have cached.
+      return Icons.dashboard_outlined;
     case 'groups':
       return Icons.groups_outlined;
     case 'helpdesk':
