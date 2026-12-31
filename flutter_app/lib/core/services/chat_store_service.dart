@@ -4362,9 +4362,10 @@ class ChatStoreNotifier extends Notifier<ChatState> {
   }
 
   void _handleReaction(IncomingServerMessage msg) {
-    if (msg.targetMessageId == null) return;
+    final targetMessageId = msg.targetMessageId ?? msg.messageId;
+    if (targetMessageId == null) return;
     _applyReactionToState(
-      msg.targetMessageId!,
+      targetMessageId,
       msg.emoji,
       msg.reactor ?? '',
       msg.reactorName,

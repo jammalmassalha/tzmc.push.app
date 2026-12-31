@@ -966,7 +966,9 @@ class IncomingServerMessage extends Equatable {
       // The chat sync endpoint may return the database column as `id`,
       // while the logs endpoint uses `messageId`. Accept both shapes so a
       // fresh install can hydrate the in-memory chat list from either source.
-      messageId: asString(json['messageId'] ?? json['msgId'] ?? json['id']),
+      messageId: asString(
+        json['messageId'] ?? json['message_id'] ?? json['msgId'] ?? json['id'],
+      ),
       clientMsgId: asString(json['client_msg_id'] ?? json['clientMsgId']),
       pts: asInt(json['pts']),
       sender: asString(json['sender'] ?? json['from'] ?? json['fromUser']),
@@ -980,8 +982,10 @@ class IncomingServerMessage extends Equatable {
       messageIds: asStringList(json['messageIds']),
       readAt: asInt(json['readAt']),
       deliveredAt: asInt(json['deliveredAt']),
-      targetMessageId: asString(json['targetMessageId']),
-      emoji: asString(json['emoji']),
+      targetMessageId: asString(
+        json['targetMessageId'] ?? json['target_message_id'],
+      ),
+      emoji: asString(json['emoji'] ?? json['reaction']),
       reactor: asString(json['reactor']),
       reactorName: asString(json['reactorName']),
       body: body,
