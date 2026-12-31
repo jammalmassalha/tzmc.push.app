@@ -11,6 +11,7 @@
 const { createFcmWorker } = require('./fcm.worker');
 const { createWebSocketFanoutManager, createSocketConnectionHandler, createUserIdentificationMiddleware } = require('./websocket-fanout.worker');
 const { createRedisStreamsManager } = require('../services/redis-streams');
+const { startWorkerHeartbeat } = require('../services/analytics-worker-heartbeat');
 
 /**
  * Initialize all background workers
@@ -40,6 +41,13 @@ async function initializeWorkers(config = {}) {
     };
 
     const eventListeners = [];
+    const stopHeartbeats = new Map();
+
+    const startHeartbeat = (kind) => {
+        if (dbPool && !stopHeartbeats.has(kind)) {
+            stopHeartbeats.set(kind, startWorkerHeartbeat({ pool: dbPool, kind }));
+        }
+    };
 
     /**
      * Start all workers
@@ -64,6 +72,7 @@ async function initializeWorkers(config = {}) {
                     firebaseApp,
                     concurrency: parseInt(process.env.FCM_WORKER_CONCURRENCY || '5')
                 });
+                startHeartbeat('fcm');
                 console.log('[Workers] FCM worker started');
             } else {
                 console.warn('[Workers] Skipping FCM worker - missing dependencies');
@@ -88,6 +97,7 @@ async function initializeWorkers(config = {}) {
 
                 // Start fan-out processing loop
                 await workers.websocketFanout.start();
+                startHeartbeat('websocket-fanout');
                 console.log('[Workers] WebSocket fan-out manager started');
             } else {
                 console.warn('[Workers] Skipping WebSocket fan-out - missing dependencies');
@@ -109,6 +119,9 @@ async function initializeWorkers(config = {}) {
      */
     const stopAllWorkers = async () => {
         console.log('[Workers] Stopping all workers...');
+
+        for (const stop of stopHeartbeats.values()) stop();
+        stopHeartbeats.clear();
 
         try {
             // Stop FCM worker

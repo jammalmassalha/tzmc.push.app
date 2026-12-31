@@ -11,6 +11,7 @@ import 'dart:isolate';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../features/it_helpdesk_agent/data/it_helpdesk_agent_response.dart';
 import '../config/app_config.dart';
@@ -117,21 +118,39 @@ class ChatApiService {
   }
 
   /// Get cached session response, making API call if cache expired
-  Future<SessionResponse?> _getSessionResponseWithCache() async {
+  Future<SessionResponse?> _getSessionResponseWithCache({
+    bool forceRefresh = false,
+  }) async {
     // Return cached response if still valid
-    if (_isSessionCacheValid()) {
+    if (!forceRefresh && _isSessionCacheValid()) {
       return _cachedSessionResponse;
     }
 
     // Cache expired or missing - fetch from API
     try {
+      String? clientVersion;
+      try {
+        final info = await PackageInfo.fromPlatform().timeout(const Duration(seconds: 2));
+        if (RegExp(r'^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[a-zA-Z0-9.-]{1,19})?$').hasMatch(info.version)) {
+          clientVersion = info.version;
+        } else {
+          debugPrint('[ANALYTICS] App version is unavailable or invalid');
+        }
+      } catch (error) {
+        debugPrint('[ANALYTICS] App version could not be read: $error');
+      }
       final response = await _client.post<Map<String, dynamic>>(
         ApiEndpoints.sessionStatus,
+        data: {
+          'clientPlatform': kIsWeb ? 'web' : defaultTargetPlatform.name.toLowerCase(),
+          if (clientVersion != null) 'clientVersion': clientVersion,
+        },
         retryOptions: const RetryOptions(retries: 1, timeout: Duration(seconds: 8)),
       );
 
       if (!response.isSuccessful) {
-        _client.clearCsrfToken();
+        // A failed status poll says nothing about the session itself.
+        if (!forceRefresh) _client.clearCsrfToken();
         return null;
       }
 
@@ -149,7 +168,7 @@ class ChatApiService {
         return null;
       }
     } catch (e) {
-      _client.clearCsrfToken();
+      if (!forceRefresh) _client.clearCsrfToken();
       return null;
     }
   }
@@ -190,9 +209,10 @@ class ChatApiService {
   }
 
   /// Get current session info (with isRestricted status)
-  Future<SessionResponse?> getSessionInfo() async {
+  Future<SessionResponse?> getSessionInfo({bool forceRefresh = false}) async {
     try {
-      final response = await _getSessionResponseWithCache();
+      final response =
+          await _getSessionResponseWithCache(forceRefresh: forceRefresh);
       final user = response?.user?.trim().toLowerCase();
       if (response?.authenticated == true && (user?.isNotEmpty ?? false)) {
         return response;

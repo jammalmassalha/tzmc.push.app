@@ -14,6 +14,18 @@
 const assert = require('assert');
 const { describe, it, before, after } = require('node:test');
 
+const bullmqPath = require.resolve('bullmq');
+const bullmq = require(bullmqPath);
+// Fast-reply unit tests must not open BullMQ's real Redis connection.
+require.cache[bullmqPath].exports = {
+    ...bullmq,
+    Queue: class {
+        async add() {}
+        async close() {}
+    }
+};
+after(() => { require.cache[bullmqPath].exports = bullmq; });
+
 // Mock implementations for testing
 const mockRedis = {
     get: async (key) => null,
@@ -41,14 +53,14 @@ const mockDbPool = {
 
 describe('Database Connection Pool', () => {
     it('should create a pool with default config', () => {
-        const { createDatabasePool } = require('../backend/config/db');
+        const { createDatabasePool } = require('../config/db');
         
         // Just test that function exists and is callable
         assert.strictEqual(typeof createDatabasePool, 'function');
     });
 
     it('should provide pool statistics helper', () => {
-        const { getPoolStats } = require('../backend/config/db');
+        const { getPoolStats } = require('../config/db');
         
         assert.strictEqual(typeof getPoolStats, 'function');
         const stats = getPoolStats({});
@@ -56,13 +68,13 @@ describe('Database Connection Pool', () => {
     });
 
     it('should provide bulk insert helper', () => {
-        const { executeBulkInsert } = require('../backend/config/db');
+        const { executeBulkInsert } = require('../config/db');
         
         assert.strictEqual(typeof executeBulkInsert, 'function');
     });
 
     it('should provide transaction helper', () => {
-        const { executeTransaction } = require('../backend/config/db');
+        const { executeTransaction } = require('../config/db');
         
         assert.strictEqual(typeof executeTransaction, 'function');
     });
@@ -70,7 +82,7 @@ describe('Database Connection Pool', () => {
 
 describe('Database Indexes', () => {
     it('should return array of index statements', () => {
-        const { getDatabaseIndexStatements } = require('../backend/config/database-indexes');
+        const { getDatabaseIndexStatements } = require('../config/database-indexes');
         
         const statements = getDatabaseIndexStatements();
         assert.ok(Array.isArray(statements));
@@ -79,7 +91,7 @@ describe('Database Indexes', () => {
     });
 
     it('should include DDL statements', () => {
-        const { INDEX_DDL_STATEMENTS } = require('../backend/config/database-indexes');
+        const { INDEX_DDL_STATEMENTS } = require('../config/database-indexes');
         
         assert.ok(typeof INDEX_DDL_STATEMENTS === 'string');
         assert.ok(INDEX_DDL_STATEMENTS.includes('ALTER TABLE'));
@@ -88,7 +100,7 @@ describe('Database Indexes', () => {
 
 describe('Redis Streams Manager', () => {
     it('should create manager instance', () => {
-        const { createRedisStreamsManager } = require('../backend/services/redis-streams');
+        const { createRedisStreamsManager } = require('../services/redis-streams');
         
         const manager = createRedisStreamsManager(mockRedis);
         assert.ok(manager);
@@ -98,14 +110,14 @@ describe('Redis Streams Manager', () => {
     });
 
     it('should have initialization method', () => {
-        const { createRedisStreamsManager } = require('../backend/services/redis-streams');
+        const { createRedisStreamsManager } = require('../services/redis-streams');
         
         const manager = createRedisStreamsManager(mockRedis);
         assert.ok(typeof manager.initializeConsumerGroup === 'function');
     });
 
     it('should provide stream statistics', () => {
-        const { createRedisStreamsManager } = require('../backend/services/redis-streams');
+        const { createRedisStreamsManager } = require('../services/redis-streams');
         
         const manager = createRedisStreamsManager(mockRedis);
         const stats = manager.getStreamStats();
@@ -119,13 +131,13 @@ describe('Redis Streams Manager', () => {
 
 describe('FCM Worker', () => {
     it('should create worker instance', () => {
-        const { createFcmWorker } = require('../backend/workers/fcm.worker');
+        const { createFcmWorker } = require('../workers/fcm.worker');
         
         assert.strictEqual(typeof createFcmWorker, 'function');
     });
 
     it('should throw error without Redis', () => {
-        const { createFcmWorker } = require('../backend/workers/fcm.worker');
+        const { createFcmWorker } = require('../workers/fcm.worker');
         
         assert.throws(() => {
             createFcmWorker({});
@@ -133,7 +145,7 @@ describe('FCM Worker', () => {
     });
 
     it('should have chunking utility', () => {
-        const { chunkArray } = require('../backend/workers/fcm.worker');
+        const { chunkArray } = require('../workers/fcm.worker');
         
         const input = Array.from({ length: 1000 }, (_, i) => `token-${i}`);
         const chunks = chunkArray(input, 500);
@@ -144,7 +156,7 @@ describe('FCM Worker', () => {
     });
 
     it('should identify retryable errors', () => {
-        const { isRetryableError } = require('../backend/workers/fcm.worker');
+        const { isRetryableError } = require('../workers/fcm.worker');
         
         const rateLimitError = new Error('quota exceeded');
         assert.ok(isRetryableError(rateLimitError));
@@ -159,7 +171,7 @@ describe('FCM Worker', () => {
 
 describe('WebSocket Fan-out Worker', () => {
     it('should create fan-out manager', () => {
-        const { createWebSocketFanoutManager } = require('../backend/workers/websocket-fanout.worker');
+        const { createWebSocketFanoutManager } = require('../workers/websocket-fanout.worker');
         
         const mockIO = {
             to: () => ({ emit: () => {} }),
@@ -179,7 +191,7 @@ describe('WebSocket Fan-out Worker', () => {
     });
 
     it('should throw error without Socket.io', () => {
-        const { createWebSocketFanoutManager } = require('../backend/workers/websocket-fanout.worker');
+        const { createWebSocketFanoutManager } = require('../workers/websocket-fanout.worker');
         
         assert.throws(() => {
             createWebSocketFanoutManager({
@@ -190,14 +202,14 @@ describe('WebSocket Fan-out Worker', () => {
     });
 
     it('should provide user identification middleware', () => {
-        const { createUserIdentificationMiddleware } = require('../backend/workers/websocket-fanout.worker');
+        const { createUserIdentificationMiddleware } = require('../workers/websocket-fanout.worker');
         
         const middleware = createUserIdentificationMiddleware();
         assert.strictEqual(typeof middleware, 'function');
     });
 
     it('should provide connection handler', () => {
-        const { createSocketConnectionHandler } = require('../backend/workers/websocket-fanout.worker');
+        const { createSocketConnectionHandler } = require('../workers/websocket-fanout.worker');
         
         const mockManager = {
             onSocketConnect: () => {}
@@ -210,13 +222,13 @@ describe('WebSocket Fan-out Worker', () => {
 
 describe('Worker Manager', () => {
     it('should create manager instance', () => {
-        const { initializeWorkers } = require('../backend/workers/manager');
+        const { initializeWorkers } = require('../workers/manager');
         
         assert.strictEqual(typeof initializeWorkers, 'function');
     });
 
     it('should throw error without Redis', async () => {
-        const { initializeWorkers } = require('../backend/workers/manager');
+        const { initializeWorkers } = require('../workers/manager');
         
         try {
             await initializeWorkers({});
@@ -227,13 +239,13 @@ describe('Worker Manager', () => {
     });
 
     it('should provide graceful shutdown setup', () => {
-        const { setupGracefulShutdown } = require('../backend/workers/manager');
+        const { setupGracefulShutdown } = require('../workers/manager');
         
         assert.strictEqual(typeof setupGracefulShutdown, 'function');
     });
 
     it('should provide health check helper', () => {
-        const { getWorkersHealthCheck } = require('../backend/workers/manager');
+        const { getWorkersHealthCheck } = require('../workers/manager');
         
         const mockManager = {
             getWorkersStats: () => ({
@@ -250,7 +262,7 @@ describe('Worker Manager', () => {
 
 describe('Fast-Reply Handler', () => {
     it('should create handler instance', () => {
-        const { createFastReplyHandler } = require('../backend/handlers/fast-reply.handler');
+        const { createFastReplyHandler } = require('../handlers/fast-reply.handler');
         
         const handler = createFastReplyHandler({
             redis: mockRedis,
@@ -262,7 +274,7 @@ describe('Fast-Reply Handler', () => {
     });
 
     it('should throw error without Redis', () => {
-        const { createFastReplyHandler } = require('../backend/handlers/fast-reply.handler');
+        const { createFastReplyHandler } = require('../handlers/fast-reply.handler');
         
         assert.throws(() => {
             createFastReplyHandler({
@@ -272,7 +284,7 @@ describe('Fast-Reply Handler', () => {
     });
 
     it('should throw error without database pool', () => {
-        const { createFastReplyHandler } = require('../backend/handlers/fast-reply.handler');
+        const { createFastReplyHandler } = require('../handlers/fast-reply.handler');
         
         assert.throws(() => {
             createFastReplyHandler({
@@ -282,7 +294,7 @@ describe('Fast-Reply Handler', () => {
     });
 
     it('should provide idempotency checker', () => {
-        const { createFastReplyHandler } = require('../backend/handlers/fast-reply.handler');
+        const { createFastReplyHandler } = require('../handlers/fast-reply.handler');
         
         const handler = createFastReplyHandler({
             redis: mockRedis,
@@ -293,7 +305,7 @@ describe('Fast-Reply Handler', () => {
     });
 
     it('should provide health check', () => {
-        const { createFastReplyHandler } = require('../backend/handlers/fast-reply.handler');
+        const { createFastReplyHandler } = require('../handlers/fast-reply.handler');
         
         const handler = createFastReplyHandler({
             redis: mockRedis,
@@ -304,7 +316,7 @@ describe('Fast-Reply Handler', () => {
     });
 
     it('should have FCM queue', () => {
-        const { createFastReplyHandler } = require('../backend/handlers/fast-reply.handler');
+        const { createFastReplyHandler } = require('../handlers/fast-reply.handler');
         
         const handler = createFastReplyHandler({
             redis: mockRedis,
@@ -328,7 +340,7 @@ describe('Integration Tests', () => {
         ];
 
         modules.forEach(modulePath => {
-            const path = require.resolve(`../${modulePath}`);
+            const path = require.resolve(`../../${modulePath}`);
             assert.ok(path, `Module ${modulePath} exists`);
         });
     });
@@ -343,7 +355,7 @@ describe('Integration Tests', () => {
         ];
 
         scripts.forEach(script => {
-            const filePath = path.resolve(__dirname, '..', script);
+            const filePath = path.resolve(__dirname, '..', '..', script);
             assert.ok(fs.existsSync(filePath), `Script ${script} exists`);
         });
     });
@@ -354,7 +366,7 @@ describe('Documentation Tests', () => {
         const fs = require('fs');
         const path = require('path');
 
-        const docPath = path.resolve(__dirname, '..', 'ASYNC_WORKER_ARCHITECTURE.md');
+        const docPath = path.resolve(__dirname, '..', '..', 'ASYNC_WORKER_ARCHITECTURE.md');
         assert.ok(fs.existsSync(docPath), 'Architecture documentation exists');
 
         const content = fs.readFileSync(docPath, 'utf8');
@@ -367,7 +379,7 @@ describe('Documentation Tests', () => {
         const fs = require('fs');
         const path = require('path');
 
-        const docPath = path.resolve(__dirname, '..', 'QUICK_START_ASYNC_WORKERS.md');
+        const docPath = path.resolve(__dirname, '..', '..', 'QUICK_START_ASYNC_WORKERS.md');
         assert.ok(fs.existsSync(docPath), 'Quick start guide exists');
 
         const content = fs.readFileSync(docPath, 'utf8');

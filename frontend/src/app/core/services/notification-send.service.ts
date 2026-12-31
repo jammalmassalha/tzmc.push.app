@@ -4,7 +4,6 @@ import { Observable } from 'rxjs';
 import { map, catchError } from 'rxjs/operators';
 import { of } from 'rxjs';
 import { runtimeConfig } from '../config/runtime-config';
-import { LoggerService } from './logger.service';
 
 /**
  * Request model for sending a notification
@@ -59,7 +58,6 @@ export interface SendNotificationResponse {
 })
 export class NotificationSendService {
   private readonly notifyUrl = `${runtimeConfig.notifyReplyUrl.replace('/reply', '')}/notify`;
-  private readonly logger = new LoggerService('NotificationSendService');
 
   constructor(private http: HttpClient) {}
 
@@ -82,7 +80,7 @@ export class NotificationSendService {
   send(request: SendNotificationRequest): Observable<SendNotificationResponse> {
     if (!request.targetUser || request.targetUser.trim() === '') {
       const error = 'targetUser is required and cannot be empty';
-      this.logger.error('[NOTIFY] ' + error);
+      console.error('[NOTIFY] ' + error);
       return of({
         status: 'error',
         error: error
@@ -98,21 +96,21 @@ export class NotificationSendService {
       ...(request.imageUrl && { imageUrl: request.imageUrl.trim() })
     };
 
-    this.logger.info(`[NOTIFY] Sending notification to ${request.targetUser}`);
+    console.info(`[NOTIFY] Sending notification to ${request.targetUser}`);
 
     return this.http.post<SendNotificationResponse>(this.notifyUrl, payload).pipe(
       map(response => {
         if (response.status === 'done' && !response.error) {
-          this.logger.info(
+          console.info(
             `[NOTIFY] Successfully sent to ${response.details?.sentTo.length ?? 0} devices`
           );
         } else {
-          this.logger.warn(`[NOTIFY] Send failed: ${response.error}`);
+          console.warn(`[NOTIFY] Send failed: ${response.error}`);
         }
         return response;
       }),
       catchError(error => {
-        this.logger.error(`[NOTIFY] Error: ${error.message || error}`);
+        console.error(`[NOTIFY] Error: ${error.message || error}`);
         return of({
           status: 'error',
           error: `Network error: ${error.message || error}`

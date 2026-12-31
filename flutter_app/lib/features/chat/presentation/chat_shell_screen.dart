@@ -20,8 +20,10 @@ import '../../../core/navigation/root_navigator.dart';
 import '../../../core/realtime/realtime_transport_service.dart';
 import '../../../core/services/accessibility_service.dart';
 import '../../../core/services/chat_store_service.dart';
+import '../../../core/services/outbox_telemetry.dart';
 import '../../../core/services/push_notification_service.dart';
 import '../../auth/presentation/auth_state.dart';
+import '../../analytics_dashboard/data/dashboard_data.dart';
 import '../../helpdesk/presentation/helpdesk_screen.dart';
 import '../../password_reset/data/password_reset_demo.dart';
 import '../../password_reset/presentation/password_reset_bot_screen.dart';
@@ -38,7 +40,10 @@ import 'chat_list_screen.dart';
 import 'create_group_dialog.dart';
 import 'message_screen.dart';
 import 'new_chat_dialog.dart';
-import 'pending_approval_screen.dart';
+
+/// How often the account's approval status is re-checked while the app is open.
+/// Kept modest because many users can share one IP against the server's limit.
+const Duration _kStatusPollInterval = Duration(seconds: 60);
 
 /// Main tab enumeration
 enum MainTab {
@@ -83,6 +88,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
   bool _canAccessItHelpdeskAgent = false;
   bool _canAccessAdminGroups = false;
   late bool _isDefaultLandingRequest;
+  Timer? _statusPoll;
   List<MainTab> _visibleTabs = [
     MainTab.adminDashboard,
     MainTab.chats,
@@ -112,6 +118,15 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
     // Start the PageView at the correct tab immediately so there is no
     // visible flash of the chats page while _refreshTabPermissions() completes
     // its async shuttle-employees HTTP call.
+    if (ref.read(isUserRestrictedProvider)) {
+      _recomputeVisibleTabs();
+      _currentTab = MainTab.chats;
+    }
+    _statusPoll = Timer.periodic(
+      _kStatusPollInterval,
+      (_) => unawaited(_refreshAccountStatus()),
+    );
+    unawaited(_refreshAccountStatus());
     final startIndex = _visibleTabs.indexOf(_currentTab);
     _pageController = PageController(
       initialPage: startIndex < 0 ? 0 : startIndex,
@@ -125,13 +140,38 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
   ///
   /// A user approved mid-session (Status 0 → 1) must get the full navigation
   /// immediately; the tab list computed while the account was still pending
-  /// only contained the chats tab.
+  /// only contained the chats tab. A newly restricted user is moved back to
+  /// the chat list, closing any module that is open on top of it.
   void _handleRestrictionChanged(bool isRestricted) {
-    if (isRestricted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      if (isRestricted) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        ref.read(chatStoreProvider.notifier).setCurrentChat(null);
+      }
       unawaited(_refreshTabPermissions());
     });
+  }
+
+  Future<void> _refreshAccountStatus() async {
+    try {
+      final session = await ref
+          .read(chatApiServiceProvider)
+          .getSessionInfo(forceRefresh: true);
+      if (!mounted || session == null) return;
+      final bool isRestricted =
+          session.isRestricted ?? ref.read<bool>(isUserRestrictedProvider);
+      ref
+          .read(authStateProvider.notifier)
+          .updateUserRestrictedStatus(isRestricted, canViewAnalytics: session.canViewAnalytics ?? false);
+      try {
+        unawaited(ref.read(outboxTelemetryProvider).report());
+      } catch (error) {
+        debugPrint('[ANALYTICS] Outbox report could not start: $error');
+      }
+    } catch (_) {
+      // Offline / transient failure — the next tick retries.
+    }
   }
 
   /// Called when the app returns to the foreground.
@@ -162,6 +202,9 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
    // the app was backgrounded.
    final user = ref.read(currentUserProvider);
    if (user != null) {
+     // Timers are suspended in the background, so check the status right away.
+     unawaited(_refreshAccountStatus());
+
      // PHASE 5: Reconnect the realtime transport in case socket/SSE dropped while the
      // app was in the background. Auto-reconnect is disabled in socket.io so
      // we need to trigger it explicitly on every resume.
@@ -247,6 +290,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
 
   @override
   void dispose() {
+    _statusPoll?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _pageController.dispose();
     super.dispose();
@@ -255,24 +299,10 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
   @override
   Widget build(BuildContext context) {
     final chatState = ref.watch(chatStoreProvider);
-    // Watch restricted flag so the sidebar rebuilds if the user's restriction
-    // status changes while the shell is visible.
-    final isRestricted = ref.watch(isUserRestrictedProvider);
     ref.listen<bool>(isUserRestrictedProvider, (previous, next) {
       if (previous == next) return;
       _handleRestrictionChanged(next);
     });
-
-    // Accounts that are still pending approval (Subscribe.Staus = 0) get a
-    // blank home page instead of the chat shell: no chat list, no community /
-    // global groups and no entry point for creating chats or groups. The
-    // realtime status stream and the screen's own poll flip this back to the
-    // full shell the moment the status becomes 1.
-    
-    
-    if (isRestricted) {
-      return const PendingApprovalScreen();
-    }
 
     final isDesktopWeb =
         kIsWeb && MediaQuery.sizeOf(context).width >= _kDesktopShellBreakpoint;
@@ -398,7 +428,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
         color: theme.colorScheme.surface,
         child: Row(
           children: [
-            if (_visibleTabs.length >= 2) ...[
+            if (_navigationTabs.length >= 2) ...[
               _buildDesktopNavigationRail(currentTab),
               Container(width: 1, color: theme.colorScheme.outlineVariant),
             ],
@@ -508,16 +538,17 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
                 ],
               ),
             ),
-            const PopupMenuItem(
-              value: 'scanner',
-              child: Row(
-                children: [
-                  Icon(Icons.qr_code_scanner, size: 20),
-                  SizedBox(width: 12),
-                  Text('סריקת ברקוד וזיהוי טקסט'),
-                ],
+            if (!isRestricted)
+              const PopupMenuItem(
+                value: 'scanner',
+                child: Row(
+                  children: [
+                    Icon(Icons.qr_code_scanner, size: 20),
+                    SizedBox(width: 12),
+                    Text('סריקת ברקוד וזיהוי טקסט'),
+                  ],
+                ),
               ),
-            ),
             const PopupMenuItem(
               value: 'accessibility',
               child: Row(
@@ -549,17 +580,18 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
                 ],
               ),
             ),
-            const PopupMenuItem(
-              value: 'accreditation',
-              child: Row(
-                children: [
-                  Icon(Icons.auto_awesome_outlined, size: 20),
-                  SizedBox(width: 12),
-                  Text('סוכן אקרדיטציה'),
-                ],
+            if (!isRestricted)
+              const PopupMenuItem(
+                value: 'accreditation',
+                child: Row(
+                  children: [
+                    Icon(Icons.auto_awesome_outlined, size: 20),
+                    SizedBox(width: 12),
+                    Text('סוכן אקרדיטציה'),
+                  ],
+                ),
               ),
-            ),
-            if (_canAccessAdminGroups)
+            if (_canAccessAdminGroups && !isRestricted)
               const PopupMenuItem(
                 value: 'secretaries_admin',
                 child: Row(
@@ -930,6 +962,13 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
         subtitle: 'שיחות ועדכונים ארגוניים',
         onTap: () => _selectTab(MainTab.chats),
       ),
+      if (ref.watch(analyticsAccessProvider))
+        _DashboardModuleCardData(
+          key: 'analytics',
+          title: 'לוח נתונים ניהולי',
+          subtitle: 'נתונים ומגמות פעילות',
+          onTap: () => Navigator.of(context).pushNamed(AppRoutes.analytics),
+        ),
       _DashboardModuleCardData(
         key: 'groups',
         title: 'קבוצות',
@@ -1044,7 +1083,7 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
   void _recomputeVisibleTabs() {
     final isRestricted = ref.read(isUserRestrictedProvider);
     if (isRestricted) {
-      _visibleTabs = [MainTab.chats];
+      _visibleTabs = [MainTab.chats, MainTab.accessibility];
       return;
     }
 
@@ -1077,7 +1116,8 @@ class _ChatShellScreenState extends ConsumerState<ChatShellScreen>
 
   Future<void> _refreshTabPermissions() async {
     final user = ref.read(currentUserProvider);
-    if (user == null) {
+    // Restricted accounts have no modules, so there is nothing to look up.
+    if (user == null || ref.read(isUserRestrictedProvider)) {
       if (!mounted) return;
       setState(() {
         _canAccessShuttle = false;
@@ -1534,6 +1574,9 @@ IconData _defaultDashboardModuleIcon(String key) {
   switch (key) {
     case 'chats':
       return Icons.chat_bubble_outline;
+    case 'analytics':
+      // Already in older tree-shaken icon fonts that browsers may have cached.
+      return Icons.dashboard_outlined;
     case 'groups':
       return Icons.groups_outlined;
     case 'helpdesk':

@@ -76,11 +76,13 @@ class AppRoutes {
   static const String passwordReset = '/password-reset';
   static const String accessibility = '/accessibility';
   static const String admin = '/admin';
+  static const String analytics = '/analytics';
 
   static String normalizePath(String? rawPath) {
     final path = AppShellRoute._normalizeRawPath(rawPath);
     if (path.isEmpty || path == home || path == chatList) return home;
     if (path == login) return login;
+    if (path == analytics) return analytics;
     if (AppShellRoute.matchesPath(path)) {
       return AppShellRoute.fromPath(path).routePath;
     }

@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS `AnalyticsDashboardAudit` (
+  `Id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `Actor` VARCHAR(100) NOT NULL,
+  `IpAddress` VARCHAR(64) NOT NULL,
+  `Route` VARCHAR(100) NOT NULL,
+  `Filters` TEXT NOT NULL,
+  `Allowed` BOOLEAN NOT NULL,
+  `CreatedAt` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`Id`),
+  INDEX `idx_analytics_audit_created_at` (`CreatedAt`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

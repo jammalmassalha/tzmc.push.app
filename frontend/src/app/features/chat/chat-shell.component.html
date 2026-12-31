@@ -37,6 +37,12 @@
   </mat-toolbar>
 
   <mat-menu #mainMenu="matMenu">
+    @if (analyticsAccess()) {
+      <button mat-menu-item type="button" (click)="openAnalytics()">
+        <mat-icon>insights</mat-icon>
+        <span>לוח נתונים ניהולי</span>
+      </button>
+    }
     <button mat-menu-item type="button" (click)="refresh()">
       <mat-icon>refresh</mat-icon>
       <span>רענון</span>

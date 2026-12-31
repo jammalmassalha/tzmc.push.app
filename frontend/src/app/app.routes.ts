@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router, Routes } from '@angular/router';
 import { ChatStoreService } from './core/services/chat-store.service';
+import { ChatApiService } from './core/services/chat-api.service';
 
 const authGuard: CanActivateFn = async () => {
   const store = inject(ChatStoreService);
@@ -22,6 +23,22 @@ const guestGuard: CanActivateFn = async () => {
   return router.createUrlTree(['/chats']);
 };
 
+const analyticsGuard: CanActivateFn = async () => {
+  const store = inject(ChatStoreService);
+  const router = inject(Router);
+  const api = inject(ChatApiService);
+  await store.ensureSessionReady();
+  if (!store.isAuthenticated()) return router.createUrlTree(['/chats']);
+  try {
+    const user = await api.getSessionUser();
+    return user === store.currentUser() && api.analyticsAccess()
+      ? true
+      : router.createUrlTree(['/chats']);
+  } catch {
+    return router.createUrlTree(['/chats']);
+  }
+};
+
 export const routes: Routes = [
   {
     path: '',
@@ -39,6 +56,12 @@ export const routes: Routes = [
     canActivate: [guestGuard],
     loadComponent: () =>
       import('./features/setup/setup.component').then((m) => m.SetupComponent)
+  },
+  {
+    path: 'analytics',
+    canActivate: [analyticsGuard],
+    loadComponent: () =>
+      import('./features/analytics/analytics-dashboard.component').then((m) => m.AnalyticsDashboardComponent)
   },
   {
     path: 'chats',

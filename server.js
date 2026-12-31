@@ -23,6 +23,7 @@ const { Worker } = require('node:worker_threads');
 const { createAuthorizedUserMiddleware } = require('./backend/middleware/authorized-user.middleware');
 const { ensureSubscriberInMysql, saveLoginRegistration } = require('./backend/services/subscribe-registration');
 const { syncLoginDirectory } = require('./backend/services/login-directory-sync');
+const { createRestrictedAccess } = require('./backend/services/restricted-access');
 const { disableUsernameReset } = require('./backend/middleware/disabled-username-reset');
 const { parseTrustedInternalIps, createTrustedOrAuthorizedMiddleware, internalTokenAuthorized } = require('./backend/utils/trusted-internal-ip');
 const { resolveAuthorizedUser: resolveSessionAuthorizedUser } = require('./backend/utils/authorized-user-resolution');
@@ -77,6 +78,7 @@ const fetch = (...args) => {
 
 const sheetIntegrationService = createSheetIntegrationServiceFromEnv(process.env);
 const mysqlLogsService = createMysqlLogsServiceFromEnv(process.env);
+const restrictedAccess = createRestrictedAccess({ mysqlLogsService });
 const webhookRegistryService = createWebhookRegistryFromEnv(process.env);
 const GOOGLE_SHEET_URL = sheetIntegrationService.googleSheetUrl;
 
@@ -126,6 +128,13 @@ const remoteEmployeeSyncService = createRemoteEmployeeSyncServiceFromEnv(process
 const app = express();
 const httpServer = http.createServer(app);
 app.disable('x-powered-by');
+const { createHttpHealthRecorder } = require('./backend/services/analytics-http-health');
+const httpHealth = createHttpHealthRecorder({ pool: mysqlLogsService.pool });
+const { createUploadScanRecorder, instrumentUploadValidation } = require('./backend/services/analytics-upload-scans');
+const uploadScans = createUploadScanRecorder({ pool: mysqlLogsService.pool });
+app.use(httpHealth.middleware);
+setInterval(() => { void httpHealth.flush(); }, 30000).unref();
+setInterval(() => { void uploadScans.flush(); }, 30000).unref();
 
 // ── Reverse proxy / load-balancer awareness ──
 // When running behind Nginx/Cloudflare/ELB/IIS-ARR (the norm in production),
@@ -320,6 +329,7 @@ const corsOptions = {
     exposedHeaders: [
        'Content-Length',
        'X-CSRF-Token',
+       'X-Correlation-ID',
        'Retry-After',
        'X-RateLimit-Limit',
        'X-RateLimit-Remaining',
@@ -531,7 +541,10 @@ function isAllowedMainUpload(file) { return uploadSecurityService.isAllowedMainU
 function isAllowedThumbnailUpload(file) { return uploadSecurityService.isAllowedThumbnailUpload(file || {}); }
 function buildSafeUploadFilename(file) { return uploadSecurityService.buildSafeUploadFilename(file || {}); }
 function safelyDeleteUploadedFile(file) { return uploadSecurityService.safelyDeleteUploadedFile(file); }
-function validateUploadedFileSecurity(file, options) { return uploadSecurityService.validateUploadedFileSecurity(file || {}, options); }
+const validateUploadedFileSecurity = instrumentUploadValidation(
+    (file, options) => uploadSecurityService.validateUploadedFileSecurity(file || {}, options),
+    uploadScans
+);
 const TRIMMABLE_EDGE_QUOTES = new Set([`'`, `"`, '`', '׳', '״']);
 function trimMatchingEdgeQuotes(value) {
    let result = String(value || '').trim();
@@ -876,7 +889,10 @@ async function ensureRedisQueuePubSubBridge() {
 
 // Helper: Add message to queue (NORMALIZED TO LOWERCASE)
 async function addToQueue(targetUser, messageObj) {
-    const recipients = Array.isArray(targetUser) ? targetUser : [targetUser];
+    const recipients = await restrictedAccess.filterDeliverable(
+        targetUser,
+        messageObj && (messageObj.sender || messageObj.reactor)
+    );
     const queueWriteTasks = [];
     const deliveries = [];
 
@@ -2443,7 +2459,7 @@ function resolveTypingRecipients(payload = {}, senderUser = '') {
         .filter((userKey) => userKey && userKey !== sender);
 }
 
-function emitTypingSignalToRecipients(payload = {}, senderUser = '') {
+async function emitTypingSignalToRecipients(payload = {}, senderUser = '') {
     const sender = normalizeUserKey(senderUser);
     if (!sender) {
         throw createHttpError(400, 'Missing sender');
@@ -2451,7 +2467,10 @@ function emitTypingSignalToRecipients(payload = {}, senderUser = '') {
     const isTyping = parseBooleanInput(payload.isTyping, true);
     const groupId = String(payload.groupId || '').trim();
     const groupName = String(payload.groupName || '').trim();
-    const recipients = resolveTypingRecipients(payload, sender);
+    const recipients = await restrictedAccess.filterDeliverable(
+        resolveTypingRecipients(payload, sender),
+        sender
+    );
     if (!recipients.length) {
         return { status: 'success', deliveredTo: 0 };
     }
@@ -2603,44 +2622,13 @@ async function processReplyPayload(rawPayload = {}, resolvedUser = '') {
     }
 
     // ─── Restricted User / Secretary Chat Interception ───
-    let isRestricted = false;
-    let secretary = null;
-    try {
-        const [subRows] = await mysqlLogsService.pool.query(
-            'SELECT `Staus`, `ExeptionStatus`, `ExeptionName` FROM `Subscribe` WHERE `User` = ?',
-            [user]
-        );
-        if (subRows && subRows.length > 0) {
-            const status = String(subRows[0].Staus || '').trim();
-            const exceptionStatus = String(subRows[0].ExeptionStatus || '').trim();
-            const isUserRestricted = status === '0' && (exceptionStatus === '' || exceptionStatus === '0');
-            if (isUserRestricted) {
-                isRestricted = true;
-                const userDept = String(subRows[0].ExeptionName || '').trim();
-                if (userDept) {
-                    secretary = await mysqlLogsService.getSecretaryByDepartment(userDept);
-                }
-                if (!secretary) {
-                    const activeSecs = await mysqlLogsService.listActiveSecretaries();
-                    if (activeSecs && activeSecs.length > 0) {
-                        secretary = activeSecs[0];
-                    }
-                }
-            }
-        }
-    } catch (err) {
-        console.error('[SECRETARY CHAT] Error querying restricted status:', err);
-    }
+    const secretary = await restrictedAccess.resolveReplySecretary(user, {
+        originalSender,
+        membersToNotify,
+        groupId
+    });
 
-    if (isRestricted) {
-        if (!secretary) {
-            console.error(`[SECRETARY CHAT] Restricted user ${user} has no secretary configured!`);
-            throw createHttpError(403, 'No secretary configured for your department.');
-        }
-
-        // Force originalSender / targetToNotify to be the secretary
-        rawPayload.originalSender = secretary.PhoneNumber;
-
+    if (secretary) {
         // Check bot session
         try {
             let botSession = await mysqlLogsService.getBotSession(user);
@@ -2771,6 +2759,7 @@ async function processReplyPayload(rawPayload = {}, resolvedUser = '') {
             }
         } catch (botErr) {
             console.error('[SECRETARY CHAT] Error in bot state machine:', botErr);
+            throw botErr;
         }
     }
 
@@ -2833,6 +2822,11 @@ async function processReplyPayload(rawPayload = {}, resolvedUser = '') {
         targetToNotify = parseUsernamesInput(fallbackGroupMembers)
             .filter((memberKey) => memberKey && memberKey !== senderUserKey);
     }
+    const deliverableRecipients = await restrictedAccess.filterDeliverable(targetToNotify, senderUserKey);
+    if (!groupId && targetToNotify.length && !deliverableRecipients.length) {
+        throw createHttpError(403, 'This user can only receive messages from a secretary');
+    }
+    targetToNotify = deliverableRecipients;
     if (Array.isArray(targetToNotify) && targetToNotify.length === 0) {
         return { status: 'success', details: { success: 0, failed: 0 } };
     }
@@ -5940,6 +5934,45 @@ app.use((req, res, next) => {
     return next();
 });
 
+const { createAnalyticsDashboardRouter } = require('./backend/routes/analytics-dashboard.routes');
+const { createAnalyticsRestrictionChecker } = require('./backend/services/analytics-access');
+const { parseHelpdeskSlaPolicy } = require('./backend/services/analytics-helpdesk-sla');
+const { createWorkerRedisSnapshot } = require('./backend/services/analytics-worker-redis');
+const analyticsIsRestricted = createAnalyticsRestrictionChecker(mysqlLogsService);
+const analyticsWorkerRedisSnapshot = createWorkerRedisSnapshot(process.env.ANALYTICS_WORKER_REDIS_URL);
+let helpdeskSlaPolicy = null;
+try {
+    helpdeskSlaPolicy = parseHelpdeskSlaPolicy(
+        process.env.ANALYTICS_HELPDESK_SLA_TARGET_MINUTES,
+        process.env.ANALYTICS_HELPDESK_SLA_RISK_MINUTES
+    );
+} catch (error) {
+    console.error('[ANALYTICS] Helpdesk SLA disabled:', error.message);
+}
+app.use(['/api/admin/dashboard', '/notify/api/admin/dashboard'], createAnalyticsDashboardRouter({
+    pool: mysqlLogsService.pool,
+    adminUserIds: process.env.ANALYTICS_ADMIN_USER_IDS,
+    isRestricted: analyticsIsRestricted,
+    workerRedisSnapshot: analyticsWorkerRedisSnapshot,
+    helpdeskSlaPolicy,
+    workerStatus: () => ({
+        shuttle: require('./backend/workers/shuttle-sheet-sync.worker').getShuttleSyncWorkerStatus(),
+        shuttleOperations: require('./backend/workers/shuttle-operations-sync.worker').getShuttleOperationsSyncWorkerStatus()
+    })
+}));
+
+const { createAnalyticsClientEventsRouter } = require('./backend/routes/analytics-client-events.routes');
+app.use(['/api/analytics/client-events', '/notify/api/analytics/client-events'], createAnalyticsClientEventsRouter({
+    pool: mysqlLogsService.pool
+}));
+
+const { createAnalyticsClientOutboxRouter } = require('./backend/routes/analytics-client-outbox.routes');
+app.use(['/api/analytics/client-outbox', '/notify/api/analytics/client-outbox'], createAnalyticsClientOutboxRouter({
+    pool: mysqlLogsService.pool
+}));
+
+app.use(restrictedAccess.gate);
+
 const io = new SocketIOServer(httpServer, {
     path: '/notify/socket.io',
     transports: ['websocket', 'polling'],
@@ -5972,6 +6005,15 @@ const io = new SocketIOServer(httpServer, {
     }
 });
 
+const { createAnalyticsInvalidator } = require('./backend/services/analytics-realtime');
+const invalidateAnalytics = createAnalyticsInvalidator({
+    clients: websocketClients,
+    adminUserIds: process.env.ANALYTICS_ADMIN_USER_IDS,
+    isRestricted: analyticsIsRestricted,
+    resolveSocketUser: resolveSocketAuthorizedUser
+});
+setInterval(() => { void invalidateAnalytics(); }, 30000).unref();
+
 io.use((socket, next) => {
     try {
         const user = resolveSocketAuthorizedUser(socket);
@@ -6002,8 +6044,8 @@ io.on('connection', (socket) => {
     // Immediately check if the connected user is restricted and notify them
     if (mysqlLogsService) {
         mysqlLogsService.checkAuth(socketUser).then((authResult) => {
-            const isRestricted = authResult && authResult.isRestricted === true;
-            socket.emit('user:status_updated', { isRestricted });
+            if (!authResult || authResult.status !== 'success') return;
+            socket.emit('user:status_updated', { isRestricted: authResult.isRestricted === true });
         }).catch((err) => {
             console.error('[SOCKET] Error checking status for connected user:', socketUser, err);
         });
@@ -6025,6 +6067,7 @@ io.on('connection', (socket) => {
     socket.on('chat:reaction', async (payload = {}, ack) => {
         const reactionAck = typeof ack === 'function' ? ack : () => undefined;
         try {
+            await restrictedAccess.assertInteraction(socketUser, 'reaction', payload || {});
             const result = await processReactionPayload(payload || {}, socketUser);
             reactionAck(result);
         } catch (error) {
@@ -6035,10 +6078,11 @@ io.on('connection', (socket) => {
         }
     });
 
-    socket.on('chat:typing', (payload = {}, ack) => {
+    socket.on('chat:typing', async (payload = {}, ack) => {
         const typingAck = typeof ack === 'function' ? ack : () => undefined;
         try {
-            const result = emitTypingSignalToRecipients(payload || {}, socketUser);
+            await restrictedAccess.assertInteraction(socketUser, 'typing', payload || {});
+            const result = await emitTypingSignalToRecipients(payload || {}, socketUser);
             typingAck(result);
         } catch (error) {
             typingAck({
@@ -6051,6 +6095,7 @@ io.on('connection', (socket) => {
                 const messageId = String(payload.server_msg_id || payload.message_id || '').trim();
                 if (!messageId) return replyAck({ status: 'error', error: 'Missing server_msg_id' });
                 try {
+                    await restrictedAccess.assertInteraction(socketUser, 'delivered', payload);
                     if (typeof mysqlLogsService.markMessageDelivered === 'function') {
                         await mysqlLogsService.markMessageDelivered(messageId);
                     }
@@ -6075,6 +6120,7 @@ io.on('connection', (socket) => {
                     : [String(payload.server_msg_id || payload.message_id || '').trim()].filter(Boolean);
                 if (!messageIds.length) return replyAck({ status: 'error', error: 'Missing message ids' });
                 try {
+                    await restrictedAccess.assertInteraction(socketUser, 'read', payload);
                     if (typeof mysqlLogsService.markMessagesRead === 'function') {
                         await mysqlLogsService.markMessagesRead(messageIds);
                     }
@@ -6098,6 +6144,9 @@ io.on('connection', (socket) => {
         void redisStateStorePromise.then((store) => store?.unregisterActiveConnection?.(socketUser, socket.id));
     });
 });
+
+const { createAnalyticsActivityRecorder } = require('./backend/services/analytics-activity');
+const analyticsActivityRecorder = createAnalyticsActivityRecorder({ pool: mysqlLogsService.pool });
 
 registerAuthController(app, {
     normalizeUserCandidate,
@@ -6149,6 +6198,8 @@ registerAuthController(app, {
     APP_SERVER_TOKEN,
     BADGE_RESET_ALL_ALLOWED_USERS,
     lookupUserByWindowsUsername,
+    recordAnalyticsActivity: analyticsActivityRecorder.record,
+    isAnalyticsAdmin: require('./backend/services/analytics-access').createAnalyticsAdminChecker(process.env.ANALYTICS_ADMIN_USER_IDS),
     mysqlLogsService
 });
 
@@ -6844,6 +6895,13 @@ const flutterPushService = createFlutterPushService({
     unreadCounts,
     getGroupNameById
 });
+const { createAnalyticsPushRecorder } = require('./backend/services/analytics-push');
+const analyticsPushRecorder = createAnalyticsPushRecorder({ pool: mysqlLogsService.pool });
+function recordPushAnalytics(channel, counts) {
+    analyticsPushRecorder.record(channel, counts).catch((error) => {
+        console.error('[ANALYTICS] Push reporting failed:', error.message);
+    });
+}
 flutterPushService.loadFromDisk().catch((err) =>
     console.warn('[FLUTTER-FCM] Initial load failed:', err && err.message ? err.message : err)
 );
@@ -6857,6 +6915,8 @@ registerFlutterPushRoutes(app, {
 });
 
 async function sendPushNotificationToUser(targetUser, message, senderuser, options) {
+    targetUser = await restrictedAccess.filterDeliverable(targetUser, senderuser);
+    if (!targetUser.length) return { success: 0, failed: 0 };
     // Safety net: never show a raw phone number as the title when the sender
     // has a name in Subscribe (FullName, then ExeptionName, cleaned).
     try {
@@ -6882,7 +6942,13 @@ async function sendPushNotificationToUser(targetUser, message, senderuser, optio
     try {
         const fanOut = flutterPushService.dispatchToUsers(targetUser, message, senderuser, options);
         if (fanOut && typeof fanOut.then === 'function') {
-            fanOut.catch((err) => console.warn(
+            fanOut.then((result) => {
+                if (!result.error) {
+                    recordPushAnalytics('fcm', {
+                        accepted: result.delivered, failed: result.failed, pruned: result.pruned
+                    });
+                }
+            }).catch((err) => console.warn(
                 '[FLUTTER-FCM] Fan-out rejected:',
                 err && err.message ? err.message : err
             ));
@@ -6893,7 +6959,9 @@ async function sendPushNotificationToUser(targetUser, message, senderuser, optio
             err && err.message ? err.message : err
         );
     }
-    return notificationService.sendPushNotificationToUser(targetUser, message, senderuser, options);
+    const result = await notificationService.sendPushNotificationToUser(targetUser, message, senderuser, options);
+    recordPushAnalytics('webpush', { accepted: result.success, failed: result.failed });
+    return result;
 }
 // --- ROUTES ---
 
@@ -8475,9 +8543,9 @@ app.post(
         candidateKeys: ['user'],
         onError: (_req, res, resolution) => res.status(resolution.status).json({ error: resolution.error })
     }),
-    (req, res) => {
+    async (req, res) => {
         try {
-            const result = emitTypingSignalToRecipients(req.body || {}, req.resolvedUser);
+            const result = await emitTypingSignalToRecipients(req.body || {}, req.resolvedUser);
             return res.json(result);
         } catch (error) {
             const statusCode = Number(error && error.status) || 500;
@@ -9551,61 +9619,44 @@ async function checkOutgoingQueue() {
 // ======================================================
 // [NEW] SUBSCRIBE SHEET TO DB SYNC SERVICE & WEBHOOK
 // ======================================================
-async function syncSubscribeSheetToDb() {
-    console.log('[SUBSCRIBE-SYNC] Starting sync from Google Sheet to MySQL...');
-    try {
+let subscribeSyncInFlight = null;
+function syncSubscribeSheetToDb() {
+    if (subscribeSyncInFlight) return subscribeSyncInFlight;
+    subscribeSyncInFlight = (async () => {
+        console.log('[SUBSCRIBE-SYNC] Starting sync from Google Sheet to MySQL...');
         const { createSheetIntegrationServiceFromEnv } = require('./backend/dist/services');
-        const sheetIntegrationServiceInstance = createSheetIntegrationServiceFromEnv(process.env);
-        if (!sheetIntegrationServiceInstance || !mysqlLogsService) {
-            console.warn('[SUBSCRIBE-SYNC] mysqlLogsService or sheetIntegrationService not available.');
-            return;
-        }
-
-        const url = sheetIntegrationServiceInstance.buildGoogleSheetGetUrl({
-            action: 'get_subscribe_dump',
-            limit: '10000'
+        const { syncSubscribeSheet } = require('./backend/services/subscribe-sheet-sync');
+        const count = await syncSubscribeSheet({
+            sheetService: createSheetIntegrationServiceFromEnv(process.env),
+            mysqlLogsService,
+            fetchWithRetry
         });
+        console.log(`[SUBSCRIBE-SYNC] Successfully synced ${count} rows to DB.`);
 
-        const response = await fetchWithRetry(
-            url,
-            {},
-            { timeoutMs: 30000, retries: 2, backoffMs: 1000 }
-        );
-
-        if (!response.ok) {
-            throw new Error(`Google Sheet returned HTTP ${response.status}`);
-        }
-
-        const payload = await response.json();
-        if (payload && payload.result === 'success' && Array.isArray(payload.rows)) {
-            const rows = payload.rows;
-            await mysqlLogsService.syncSubscribeRows(rows);
-            console.log(`[SUBSCRIBE-SYNC] Successfully synced ${rows.length} rows to DB.`);
-
-            // Notify all active websocket clients of any updated status
-            if (typeof websocketClients !== 'undefined') {
-                for (const username of websocketClients.keys()) {
-                    try {
-                        const authResult = await mysqlLogsService.checkAuth(username);
-                        const isRestricted = authResult && authResult.isRestricted === true;
-                        const sockets = websocketClients.get(username);
-                        if (sockets) {
-                            for (const socket of sockets) {
-                                socket.emit('user:status_updated', { isRestricted });
-                            }
+        // Notify all active websocket clients of any updated status
+        if (typeof websocketClients !== 'undefined') {
+            for (const username of websocketClients.keys()) {
+                try {
+                    const authResult = await mysqlLogsService.checkAuth(username);
+                    if (!authResult || authResult.status !== 'success') continue;
+                    const isRestricted = authResult.isRestricted === true;
+                    const sockets = websocketClients.get(username);
+                    if (sockets) {
+                        for (const socket of sockets) {
+                            socket.emit('user:status_updated', { isRestricted });
                         }
-                    } catch (err) {
-                        console.error('[SUBSCRIBE-SYNC] Error checking status for connected user during sync:', username, err);
                     }
+                } catch (err) {
+                    console.error('[SUBSCRIBE-SYNC] Error checking status for connected user during sync:', username, err);
                 }
             }
-        } else {
-            const errorMsg = payload && payload.message ? payload.message : 'Unknown sheet error';
-            throw new Error(errorMsg);
         }
-    } catch (error) {
+        return count;
+    })().catch((error) => {
         console.error('[SUBSCRIBE-SYNC] Sync failed:', error.message);
-    }
+        throw error;
+    }).finally(() => { subscribeSyncInFlight = null; });
+    return subscribeSyncInFlight;
 }
 
 const syncLimiter = rateLimit({
@@ -9620,11 +9671,11 @@ app.post(['/subscribe/sync', '/notify/subscribe/sync'], syncLimiter, async (req,
     }
     try {
         console.log('[API-SUBSCRIBE-SYNC] Manual subscription sync triggered.');
-        await syncSubscribeSheetToDb();
-        res.json({ status: 'success', message: 'Subscriptions synced successfully from Google Sheet to DB.' });
+        const rows = await syncSubscribeSheetToDb();
+        res.json({ status: 'success', message: 'Subscriptions synced successfully from Google Sheet to DB.', rows });
     } catch (error) {
         console.error('[API-SUBSCRIBE-SYNC] Failed:', error.message);
-        res.status(500).json({ error: error.message });
+        res.status(500).json({ status: 'error', message: 'Subscription sync failed. Check server logs.' });
     }
 });
 
@@ -9662,8 +9713,10 @@ startSubscriptionAuthRefreshScheduler();
 //startShuttleReminderScheduler();
 
 // Run the Google Sheet Subscribe to DB sync immediately at startup and then every 5 minutes (300,000 ms)
-syncSubscribeSheetToDb();
-const subscribeSyncSchedulerTimer = setInterval(syncSubscribeSheetToDb, 300000);
+syncSubscribeSheetToDb().catch(() => {});
+const subscribeSyncSchedulerTimer = setInterval(() => {
+    syncSubscribeSheetToDb().catch(() => {});
+}, 300000);
 
 const PORT = process.env.PORT || 3000;
 

@@ -1,4 +1,4 @@
-import { Injectable, Signal, isDevMode, resource, ResourceRef } from '@angular/core';
+import { Injectable, Signal, isDevMode, resource, ResourceRef, signal } from '@angular/core';
 import { getNotifyBaseUrl, runtimeConfig } from '../config/runtime-config';
 import {
   ChatGroup,
@@ -118,6 +118,7 @@ interface HrActionsResponse {
 
 interface SessionResponse {
   authenticated?: boolean;
+  canViewAnalytics?: boolean;
   user?: string | null;
   csrfToken?: string | null;
   status?: string;
@@ -213,6 +214,7 @@ export class ChatApiService {
   private readonly config = runtimeConfig;
   private readonly notifyBaseUrl = getNotifyBaseUrl(this.config.notifyReplyUrl);
   private csrfToken: string | null = null;
+  readonly analyticsAccess = signal(false);
 
   get streamUrlBase(): string {
     return `${this.notifyBaseUrl}/stream`;
@@ -227,7 +229,8 @@ export class ChatApiService {
   }
 
   async getSessionUser(): Promise<string | null> {
-    const response = await this.fetchWithRetry(`${this.notifyBaseUrl}/auth/session`, {}, { retries: 1, timeoutMs: 8000 });
+    this.analyticsAccess.set(false);
+    const response = await this.fetchWithRetry(`${this.notifyBaseUrl}/auth/session?clientPlatform=web`, {}, { retries: 1, timeoutMs: 8000 });
     if (!response.ok) {
       this.csrfToken = null;
       return null;
@@ -239,6 +242,7 @@ export class ChatApiService {
     if (!body.authenticated) {
       this.csrfToken = null;
     }
+    this.analyticsAccess.set(body.authenticated === true && body.canViewAnalytics === true && !!user);
     return body.authenticated && user ? user : null;
   }
 
@@ -290,6 +294,7 @@ export class ChatApiService {
   }
 
   async verifySessionCode(user: string, code: string): Promise<string> {
+    this.analyticsAccess.set(false);
     const normalized = String(user || '').trim().toLowerCase();
     const normalizedCode = String(code || '').trim();
     if (!normalized) {
@@ -340,10 +345,12 @@ export class ChatApiService {
       this.csrfToken = null;
       throw new Error('אימות הקוד נכשל');
     }
+    this.analyticsAccess.set(body.canViewAnalytics === true);
     return sessionUser;
   }
 
   async clearSession(): Promise<void> {
+    this.analyticsAccess.set(false);
     await this.fetchWithRetry(
       `${this.notifyBaseUrl}/auth/session`,
       { method: 'DELETE' },

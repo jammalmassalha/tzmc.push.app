@@ -45,6 +45,7 @@ import '../models/chat_models.dart'
     show ChatMessage, Contact, DeliveryStatus, MessageDirection, isSameUser;
 import '../navigation/root_navigator.dart';
 import '../services/chat_store_service.dart';
+import 'client_event_telemetry.dart';
 
 // SharedPreferences key used to remember that we've already nagged the user
 // to re-enable notifications from the system Settings screen, so we don't
@@ -918,6 +919,18 @@ class PushNotificationService {
     return normalized?.isNotEmpty == true ? normalized : null;
   }
 
+  void _reportPushEvent(ClientTelemetryEvent event) {
+    try {
+      if (_getCurrentNormalizedUsername() == null) {
+        debugPrint('[ANALYTICS] Push event not recorded: no authenticated user');
+        return;
+      }
+      unawaited(_ref.read(clientEventTelemetryProvider).record(event));
+    } catch (error) {
+      debugPrint('[ANALYTICS] Push event not recorded: $error');
+    }
+  }
+
   bool _hasCurrentUser() {
     return _getCurrentNormalizedUsername() != null;
   }
@@ -1166,6 +1179,7 @@ class PushNotificationService {
   /// When a notification arrives in the foreground, we immediately apply the payload
   /// to sync missed messages.
   void _onMessage(RemoteMessage message) {
+    _reportPushEvent(ClientTelemetryEvent.pushForegroundReceived);
     debugPrint(
       '[PushNotificationService] Foreground message: ${message.messageId}',
     );
@@ -1219,6 +1233,7 @@ class PushNotificationService {
   /// from a notification, we apply the payload to sync and then navigate
   /// to the relevant chat screen.
   void _onMessageOpenedApp(RemoteMessage message) {
+    _reportPushEvent(ClientTelemetryEvent.pushOpen);
     debugPrint('[PUSH-ROUTING] 📱 onMessageOpenedApp called with messageId: ${message.messageId}');
     debugPrint('[PUSH-ROUTING] 📦 Payload: ${message.data}');
 
@@ -1256,6 +1271,7 @@ class PushNotificationService {
 
   /// Handle local notification tap (foreground notifications)
   void _onNotificationTapped(NotificationResponse response) {
+    _reportPushEvent(ClientTelemetryEvent.pushOpen);
     final payload = response.payload;
     if (payload == null) return;
 

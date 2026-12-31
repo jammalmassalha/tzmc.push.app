@@ -25,6 +25,7 @@ const GOOGLE_SHEET_WEBHOOK_URL = process.env.GOOGLE_SHEET_WEBHOOK_URL;
 
 let syncWorkerRunning = false;
 let syncWorkerInterval = null;
+let lastPollAt = null;
 
 /**
  * Process a single shuttle order
@@ -66,6 +67,7 @@ async function processPendingShuttleOrders(dbPool) {
     console.warn('[ShuttleSync Worker] Database pool is not available');
     return;
   }
+  lastPollAt = new Date().toISOString();
 
   try {
     // Fetch pending or recoverable failed orders
@@ -168,6 +170,7 @@ function getShuttleSyncWorkerStatus() {
     pollIntervalMs: POLL_INTERVAL_MS,
     batchSize: BATCH_SIZE,
     maxRetries: MAX_RETRIES,
+    lastPollAt,
     webhookConfigured: Boolean(GOOGLE_SHEET_WEBHOOK_URL)
   };
 }

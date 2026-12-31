@@ -58,6 +58,7 @@ class AuthAuthenticated extends AuthState {
   final String? phone;
 
   final bool isRestricted;
+  final bool canViewAnalytics;
 
   /// True only when this state was produced by a fresh interactive OTP login
   /// (as opposed to restoring a persisted session on app start). Drives the
@@ -68,6 +69,7 @@ class AuthAuthenticated extends AuthState {
     required this.user,
     this.phone,
     this.isRestricted = false,
+    this.canViewAnalytics = false,
     this.justLoggedIn = false,
   });
 }
@@ -134,6 +136,7 @@ class AuthNotifier extends Notifier<AuthState> {
         state = AuthAuthenticated(
           user: sessionUser,
           isRestricted: sessionInfo.isRestricted ?? false,
+          canViewAnalytics: sessionInfo.canViewAnalytics ?? false,
         );
         _startSessionRefresh();
         _apiService.startSessionCacheRefreshTimer();  // Start 5-min cache refresh
@@ -305,6 +308,7 @@ class AuthNotifier extends Notifier<AuthState> {
         user: user,
         phone: currentState.phoneNumber,
         isRestricted: sessionResponse.isRestricted ?? false,
+        canViewAnalytics: sessionResponse.canViewAnalytics ?? false,
         justLoggedIn: true,
       );
       _startSessionRefresh();
@@ -411,6 +415,7 @@ class AuthNotifier extends Notifier<AuthState> {
         user: refreshedUser,
         phone: currentState.phone,
         isRestricted: sessionInfo.isRestricted ?? currentState.isRestricted,
+        canViewAnalytics: sessionInfo.canViewAnalytics ?? false,
         justLoggedIn: false,
       );
       _logger.i('Background session refresh completed for $refreshedUser');
@@ -420,14 +425,16 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   /// Update the isRestricted status for the authenticated user dynamically
-  void updateUserRestrictedStatus(bool isRestricted) {
+  void updateUserRestrictedStatus(bool isRestricted, {bool? canViewAnalytics}) {
     final currentState = state;
     if (currentState is AuthAuthenticated) {
-      if (currentState.isRestricted != isRestricted) {
+      if (currentState.isRestricted != isRestricted ||
+          (canViewAnalytics != null && currentState.canViewAnalytics != canViewAnalytics)) {
         state = AuthAuthenticated(
           user: currentState.user,
           phone: currentState.phone,
           isRestricted: isRestricted,
+          canViewAnalytics: canViewAnalytics ?? currentState.canViewAnalytics,
           justLoggedIn: currentState.justLoggedIn,
         );
         _logger.i('Dynamic status updated for user: ${currentState.user} (isRestricted: $isRestricted)');
@@ -457,6 +464,11 @@ final currentUserProvider = Provider<String?>((ref) {
 final isAuthenticatedProvider = Provider<bool>((ref) {
   final authState = ref.watch(authStateProvider);
   return authState is AuthAuthenticated;
+});
+
+final analyticsPermissionProvider = Provider<bool>((ref) {
+  final state = ref.watch(authStateProvider);
+  return state is AuthAuthenticated && state.canViewAnalytics;
 });
 
 /// Provider for checking if current user is restricted

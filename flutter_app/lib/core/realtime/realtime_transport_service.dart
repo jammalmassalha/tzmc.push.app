@@ -61,6 +61,9 @@ class RealtimeTransportService {
   final _statusController = StreamController<bool>.broadcast();
   Stream<bool> get status$ => _statusController.stream;
 
+  final _analyticsInvalidationController = StreamController<void>.broadcast();
+  Stream<void> get analyticsInvalidation$ => _analyticsInvalidationController.stream;
+
   // Internal state
   socket_io.Socket? _socket;
   bool _socketConnected = false;
@@ -233,6 +236,7 @@ class RealtimeTransportService {
     _messageController.close();
     _connectedController.close();
     _pollTickController.close();
+    _analyticsInvalidationController.close();
   }
 
   // ---------------------------------------------------------------------------
@@ -313,6 +317,10 @@ class RealtimeTransportService {
         } catch (e) {
           _logger.w('Failed to parse user:status_updated socket event: $e');
         }
+      });
+
+      socket.on('analytics:invalidate', (_) {
+        if (_activeUser == user) _analyticsInvalidationController.add(null);
       });
 
       socket.on('chat:connected', (_) {

@@ -52,8 +52,16 @@ function registerAuthController(app, deps = {}) {
         BADGE_RESET_ALL_ALLOWED_USERS,
         lookupUserByWindowsUsername,
         mysqlLogsService,
+        recordAnalyticsActivity,
+        isAnalyticsAdmin = () => false,
         windowsSsoConfig
     } = deps;
+    const recordActivity = (user, method, platform = null, version = null) => {
+        if (typeof recordAnalyticsActivity !== 'function') return;
+        Promise.resolve().then(() => recordAnalyticsActivity(user, method, platform, version)).catch((error) => {
+            console.error('[ANALYTICS] Activity recording failed:', error.message);
+        });
+    };
     const resetAllAllowedUserSet = new Set(
         (Array.isArray(BADGE_RESET_ALL_ALLOWED_USERS) ? BADGE_RESET_ALL_ALLOWED_USERS : [])
             .map((value) => normalizeUserCandidate(value))
@@ -170,13 +178,17 @@ function registerAuthController(app, deps = {}) {
         if (!user) {
             return res.json({ authenticated: false, user: null });
         }
+        const platform = req.body?.clientPlatform ?? req.query?.clientPlatform ?? null;
+        const version = req.body?.clientVersion ?? null;
+        recordActivity(user, 'activity', platform, version);
 
-        let isRestricted = false;
+        // Left out when the status cannot be read, so clients keep what they had.
+        let isRestricted;
         if (mysqlLogsService) {
             try {
                 const authResult = await mysqlLogsService.checkAuth(user);
-                if (authResult && authResult.isRestricted) {
-                    isRestricted = true;
+                if (authResult && authResult.status === 'success') {
+                    isRestricted = authResult.isRestricted === true;
                 }
             } catch (err) {
                 console.error('[AUTH SESSION] Error checking auth status:', err);
@@ -187,6 +199,7 @@ function registerAuthController(app, deps = {}) {
             authenticated: true,
             user,
             isRestricted,
+            canViewAnalytics: isRestricted === false && isAnalyticsAdmin(user),
             csrfToken: authSession && authSession.csrfToken ? authSession.csrfToken : null
         });
     };
@@ -394,6 +407,7 @@ function registerAuthController(app, deps = {}) {
 
                 const authResult = await mysqlLogsService.checkAuth(requestedUser);
                 if (!authResult || authResult.status !== 'success') {
+                    console.error('[AUTH CODE] checkAuth rejected login:', authResult && authResult.message);
                     throw new Error('Unable to verify subscriber status');
                 }
                 const isRestricted = authResult.isRestricted === true;
@@ -403,11 +417,13 @@ function registerAuthController(app, deps = {}) {
                 }
 
                 setSessionCookie(res, req, sessionToken.token, sessionToken.expiresAt);
+                recordActivity(requestedUser, 'sms');
                 return res.json({
                     status: 'success',
                     authenticated: true,
                     user: requestedUser,
                     isRestricted,
+                    canViewAnalytics: !isRestricted && isAnalyticsAdmin(requestedUser),
                     expiresAt: sessionToken.expiresAt,
                     csrfToken: sessionToken.csrfToken
                 });
@@ -473,9 +489,11 @@ function registerAuthController(app, deps = {}) {
             }
 
             let isRestricted = false;
+            let statusKnown = false;
             if (mysqlLogsService) {
                 try {
                     const authResult = await mysqlLogsService.checkAuth(matchedUser);
+                    statusKnown = Boolean(authResult && authResult.status === 'success');
                     if (authResult && authResult.isRestricted) {
                         isRestricted = true;
                     }
@@ -486,12 +504,14 @@ function registerAuthController(app, deps = {}) {
             console.log(`${logTag} [5/6] Session created. sessionId:`, sessionToken.sessionId, '| expiresAt:', new Date(sessionToken.expiresAt).toISOString(), '| isRestricted:', isRestricted);
 
             setSessionCookie(res, req, sessionToken.token, sessionToken.expiresAt);
+            recordActivity(matchedUser, 'windows');
             console.log(`${logTag} [6/6] Set-Cookie sent, responding 200 for user:`, matchedUser);
             return res.json({
                 status: 'success',
                 authenticated: true,
                 user: matchedUser,
                 isRestricted,
+                canViewAnalytics: statusKnown && !isRestricted && isAnalyticsAdmin(matchedUser),
                 expiresAt: sessionToken.expiresAt,
                 csrfToken: sessionToken.csrfToken
             });

@@ -44,6 +44,17 @@ void main() {
     await db.close();
   });
 
+  test('outbox counts include every pending item and identify retries', () async {
+    expect(await db.getOutboxCounts(), (pending: 0, retrying: 0));
+    for (var index = 0; index < 105; index++) {
+      await db.enqueueOutbox(id: '$index', kind: 'direct', payload: {});
+    }
+    await db.updateOutboxRetry(id: '1', retryCount: 2, nextAttemptAt: 123, error: 'failed');
+    expect(await db.getOutboxCounts(), (pending: 105, retrying: 1));
+    await db.removeOutboxItem('1');
+    expect(await db.getOutboxCounts(), (pending: 104, retrying: 0));
+  });
+
   test('persisting a trimmed snapshot keeps the older history on disk',
       () async {
     final older = buildMessage(id: 'm1', chatId: 'chat-a', timestamp: 1000);

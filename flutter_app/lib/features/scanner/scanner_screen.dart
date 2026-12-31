@@ -10,6 +10,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'scanner_models.dart';
 import 'scanner_providers.dart';
+import '../../core/services/client_event_telemetry.dart';
 
 class ScannerScreen extends ConsumerStatefulWidget {
   final ValueChanged<ScanResult>? onResult;
@@ -21,8 +22,9 @@ class ScannerScreen extends ConsumerStatefulWidget {
 }
 
 class _ScannerScreenState extends ConsumerState<ScannerScreen> {
-  final MobileScannerController _scannerController =
-      MobileScannerController(detectionSpeed: DetectionSpeed.noDuplicates);
+  final MobileScannerController _scannerController = MobileScannerController(
+    detectionSpeed: DetectionSpeed.noDuplicates,
+  );
   final ImagePicker _imagePicker = ImagePicker();
   String? _barcodeValue;
   String _barcodeFormat = '';
@@ -45,6 +47,11 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
         _barcodeValue = value;
         _barcodeFormat = barcode.format.name;
       });
+      unawaited(
+        ref
+            .read(clientEventTelemetryProvider)
+            .record(ClientTelemetryEvent.barcode),
+      );
       break;
     }
   }
@@ -106,6 +113,9 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
               language: _selectedOcrLanguage,
             );
       if (!mounted) return;
+      unawaited(
+        ref.read(clientEventTelemetryProvider).record(ClientTelemetryEvent.ocr),
+      );
       setState(() {
         _imageBytes = bytes;
         _recognizedText = text.trim();
@@ -157,18 +167,16 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
               onTap: (index) => unawaited(_setScannerActive(index == 0)),
               tabs: [
                 Tab(text: 'ברקוד / QR', icon: Icon(Icons.qr_code_scanner)),
-                Tab(text: 'זיהוי טקסט', icon: Icon(Icons.document_scanner_outlined)),
+                Tab(
+                  text: 'זיהוי טקסט',
+                  icon: Icon(Icons.document_scanner_outlined),
+                ),
               ],
             ),
           ),
           body: SafeArea(
             bottom: true,
-            child: TabBarView(
-              children: [
-                _buildBarcodeTab(),
-                _buildOcrTab(),
-              ],
-            ),
+            child: TabBarView(children: [_buildBarcodeTab(), _buildOcrTab()]),
           ),
         ),
       ),
@@ -270,18 +278,9 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
             border: OutlineInputBorder(),
           ),
           items: const [
-            DropdownMenuItem(
-              value: 'heb+eng',
-              child: Text('עברית ואנגלית'),
-            ),
-            DropdownMenuItem(
-              value: 'eng',
-              child: Text('English'),
-            ),
-            DropdownMenuItem(
-              value: 'ara',
-              child: Text('العربية'),
-            ),
+            DropdownMenuItem(value: 'heb+eng', child: Text('עברית ואנגלית')),
+            DropdownMenuItem(value: 'eng', child: Text('English')),
+            DropdownMenuItem(value: 'ara', child: Text('العربية')),
             DropdownMenuItem(
               value: 'ara+eng',
               child: Text('العربية والإنجليزية'),
@@ -303,14 +302,16 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
           runSpacing: 8,
           children: [
             FilledButton.icon(
-              onPressed:
-                  _isRecognizing ? null : () => _pickImage(ImageSource.camera),
+              onPressed: _isRecognizing
+                  ? null
+                  : () => _pickImage(ImageSource.camera),
               icon: const Icon(Icons.camera_alt_outlined),
               label: const Text('צילום תמונה'),
             ),
             OutlinedButton.icon(
-              onPressed:
-                  _isRecognizing ? null : () => _pickImage(ImageSource.gallery),
+              onPressed: _isRecognizing
+                  ? null
+                  : () => _pickImage(ImageSource.gallery),
               icon: const Icon(Icons.photo_library_outlined),
               label: const Text('בחירת תמונה'),
             ),
@@ -326,17 +327,14 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
           const SizedBox(height: 16),
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
-            child: Image.memory(
-              bytes,
-              height: 200,
-              fit: BoxFit.contain,
-            ),
+            child: Image.memory(bytes, height: 200, fit: BoxFit.contain),
           ),
         ],
         if (_recognizedText.isNotEmpty) ...[
           const SizedBox(height: 16),
           Directionality(
-            textDirection: _selectedOcrLanguage.startsWith('heb') ||
+            textDirection:
+                _selectedOcrLanguage.startsWith('heb') ||
                     _selectedOcrLanguage.startsWith('ara')
                 ? TextDirection.rtl
                 : TextDirection.ltr,

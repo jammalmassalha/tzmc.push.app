@@ -2457,19 +2457,19 @@ class MysqlLogsService {
             return [
                 dt,
                 toTrimmedString(r.user),
-                toTrimmedString(r.pushType) || null,
+                toTrimmedString(r.pushType),
                 toTrimmedString(r.authJson),
                 toTrimmedString(r.authJsonPc),
-                toTrimmedString(r.fullName) || null,
-                toTrimmedString(r.staus) || null,
-                toTrimmedString(r.exeptionStatus) || null,
-                toTrimmedString(r.exeptionName) || null,
-                toTrimmedString(r.upic) || null,
-                toTrimmedString(r.twoFA || r['2fa'] || r['2FA']) || null,
-                toTrimmedString(r.flutterMobile) || null,
-                toTrimmedString(r.flutterWeb) || null,
-                toTrimmedString(r.yearOfBirth) || null,
-                toTrimmedString(r.userName) || null
+                toTrimmedString(r.fullName),
+                toTrimmedString(r.staus) || '0',
+                toTrimmedString(r.exeptionStatus) || '0',
+                toTrimmedString(r.exeptionName),
+                toTrimmedString(r.upic),
+                toTrimmedString(r.twoFA ?? r['2fa'] ?? r['2FA']),
+                toTrimmedString(r.flutterMobile),
+                toTrimmedString(r.flutterWeb),
+                toTrimmedString(r.yearOfBirth),
+                toTrimmedString(r.userName)
             ];
         }).filter(row => row[1]);
         if (values.length > 0) {
@@ -2533,14 +2533,18 @@ class MysqlLogsService {
                 return { status: 'error', message: 'User not registered', isActive: false };
             }
             const row = rows[0];
-            const status = String(row.Staus || '').trim();
-            const exceptionStatus = String(row.ExeptionStatus || '').trim();
+            // These columns can be numeric, so a plain `||` fallback would drop 0.
+            const status = toTrimmedString(row.Staus);
+            const exceptionStatus = toTrimmedString(row.ExeptionStatus);
             const fullName = String(row.FullName || '').trim();
             if (status === '1' || exceptionStatus === '1') {
                 return { status: 'success', fullName, isActive: true };
             }
             const isRestricted = status === '0' && (exceptionStatus === '' || exceptionStatus === '0');
             if (isRestricted) {
+                if ((await this.findRestrictedUsers([normalized])).size === 0) {
+                    return { status: 'success', fullName, isActive: true };
+                }
                 return { status: 'success', fullName, isActive: true, isRestricted: true };
             }
             return { status: 'error', message: 'User inactive', isActive: false };
@@ -2733,10 +2737,11 @@ class MysqlLogsService {
                     return [];
                 }
                 const userRow = userRows[0];
-                const status = String(userRow.Staus || '').trim();
-                const exceptionStatus = String(userRow.ExeptionStatus || '').trim();
+                const status = toTrimmedString(userRow.Staus);
+                const exceptionStatus = toTrimmedString(userRow.ExeptionStatus);
                 // If restricted user (status = 0 and exceptionStatus != 1), show all active secretaries
-                const isRestricted = status === '0' && (exceptionStatus === '' || exceptionStatus === '0');
+                const isRestricted = status === '0' && (exceptionStatus === '' || exceptionStatus === '0')
+                    && (await this.findRestrictedUsers([normalized])).size > 0;
                 if (isRestricted) {
                     const activeSecs = await this.listActiveSecretaries();
                     if (activeSecs && activeSecs.length > 0) {
@@ -2750,7 +2755,8 @@ class MysqlLogsService {
                     }
                     return []; // No secretary available
                 }
-                if (status !== '1' && exceptionStatus !== '1') {
+                const isUnrestrictedSecretary = status === '0' && (exceptionStatus === '' || exceptionStatus === '0');
+                if (status !== '1' && exceptionStatus !== '1' && !isUnrestrictedSecretary) {
                     return [];
                 }
             }
@@ -2762,8 +2768,8 @@ class MysqlLogsService {
                 if (!user || user === 'undefined')
                     return;
                 const nameColF = String(row.FullName || '').trim();
-                const statusColG = String(row.Staus || '').trim();
-                const exceptionStatusColH = String(row.ExeptionStatus || '').trim();
+                const statusColG = toTrimmedString(row.Staus);
+                const exceptionStatusColH = toTrimmedString(row.ExeptionStatus);
                 const nameColI = String(row.ExeptionName || '').trim();
                 const upic = String(row.Upic || '').trim();
                 const finalName = nameColF !== '' ? nameColF : nameColI;
@@ -2881,6 +2887,37 @@ class MysqlLogsService {
             console.error('[MYSQL] listActiveSecretaries error:', err);
             return [];
         }
+    }
+    /**
+     * Returns the subset of `users` limited to secretary chat: directory status 0,
+     * no exception, and not an active secretary. Throws if subscriber statuses
+     * cannot be read. If only `Secretaries` cannot be read, nobody is exempted:
+     * users stay restricted but can still sign in.
+     */
+    async findRestrictedUsers(users) {
+        const candidates = Array.from(new Set(users.map((u) => toTrimmedString(u)).filter(Boolean)));
+        if (!candidates.length)
+            return new Set();
+        await this.ensureSubscribeTable();
+        const [rows] = await this.pool.query('SELECT `User`, `Staus`, `ExeptionStatus` FROM `Subscribe` WHERE `User` IN (?)', [candidates]);
+        const restricted = new Set((rows || [])
+            .filter((row) => {
+            const exceptionStatus = toTrimmedString(row.ExeptionStatus);
+            return toTrimmedString(row.Staus) === '0' && (exceptionStatus === '' || exceptionStatus === '0');
+        })
+            .map((row) => toTrimmedString(row.User).toLowerCase()));
+        if (!restricted.size)
+            return new Set();
+        await this.ensureSecretariesTable();
+        let secretaries = [];
+        try {
+            [secretaries] = await this.pool.query('SELECT `PhoneNumber` FROM `Secretaries` WHERE `Status` = 1');
+        }
+        catch (err) {
+            console.error('[MYSQL] findRestrictedUsers Secretaries error:', err.message);
+        }
+        const secretaryPhones = new Set((secretaries || []).map((row) => normalizePhone(row.PhoneNumber)));
+        return new Set(candidates.filter((user) => restricted.has(user.toLowerCase()) && !secretaryPhones.has(normalizePhone(user))));
     }
     async getSecretaryByDepartment(departName) {
         await this.ensureSecretariesTable();

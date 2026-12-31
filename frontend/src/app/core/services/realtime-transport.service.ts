@@ -36,6 +36,7 @@ export class RealtimeTransportService {
 
   /** Emits on each polling interval tick so the consumer can pull messages. */
   readonly pollTick$ = new Subject<void>();
+  readonly analyticsInvalidation$ = new Subject<void>();
 
   private socket: RealtimeSocket | null = null;
   private socketConnected = false;
@@ -212,6 +213,10 @@ export class RealtimeTransportService {
       socket.on('chat:message', (incoming: unknown) => {
         if (!incoming || typeof incoming !== 'object') return;
         this.message$.next(incoming as object);
+      });
+
+      socket.on('analytics:invalidate', () => {
+        if (this.activeUser === user) this.analyticsInvalidation$.next();
       });
 
       socket.on('chat:connected', () => {
